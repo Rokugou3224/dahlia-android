@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'dev.dahlia.editor'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.dahlia.editor'
+        minSdk 29
+        targetSdk 35
+        versionCode 18
+        versionName '26.0.15.0'
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.8.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    implementation 'androidx.media3:media3-transformer:1.6.1'
+    implementation 'androidx.media3:media3-exoplayer:1.6.1'
+    implementation 'androidx.media3:media3-effect:1.6.1'
+}

@@ -1,1 +1,131 @@
-# dahlia-android
+# Dahlia 26.0.15.0 — A Wave of Emotion
+
+## Motion and color
+
+Select a main clip and tap **Adjust**. Apply slider edits before opening another tool.
+
+- **Speed** goes up to 50×. Above 8× Dahlia samples preview frames and silences the original clip audio. Separate audio tracks continue playing. Export still decodes the video and may take time.
+- **Curve** sets start, middle and end speeds up to 8×. Applying a curve divides the clip into 3–9 editable constant-speed sections. Undo once to restore the clip. Use at least 0.75 seconds of source video and allow at least 80 ms per output section.
+- **Freeze** inserts a two-second still at the playhead. Select the still to change its duration. The PNG is stored in app files on this phone. Independent audio and layers retain their timeline positions.
+- **Color** adjusts brightness, contrast, saturation, temperature, hue and fade. Apply to one clip or all main clips.
+- Pause and pinch the main image to zoom from 1× to 6×. Drag to reframe. **Center main image** restores the original scale and position.
+
+## Navigation and scheduled themes
+
+The editor hides Android navigation controls in portrait and landscape. Swipe inward from the navigation edge to reveal them temporarily. Returning to projects restores normal navigation.
+
+In Settings → Appearance, choose Auto Dark or Auto OLED and tap Apply. Both use Light from 7 AM until 7 PM local time and switch to the selected night theme afterward. System continues to follow Android.
+
+## Light mode fix in 26.0.15.0
+
+The timeline follows the editor theme. The preview retains black bars to preserve the viewing background.
+
+Local Android video editor for Android 10 and newer. Built with Java and AndroidX Media3. The Galaxy S23 FE is the performance target. Device benchmarking is still pending.
+
+## Workspace and media in 26.0.14.0
+
+Open Canvas to set proportions from 1:4 through 4:1. Swap sides, save a ratio or choose a preset. Apply uses the source long edge and rounds to even pixel dimensions. The back arrow returns to projects.
+
+New project and Add clip open the visual picker. Audio imports open a track browser with playback and a waveform of the first 30 seconds. Library access is optional. Use Files or Gallery to pick individual items instead. Revoking library access can make linked media unavailable.
+
+## Text, appearance and feedback in 26.0.13.0
+
+Projects now support 15 text clips. Existing drafts keep their original layer order.
+
+Open the gear on Home to change the theme, accent and glow. Choose System, Light, Dark or OLED, try six presets or mix an RGB color, then tap Apply. The video preview and timeline stay dark.
+
+Use Suggest a feature or Report a bug to send a title, description, report type and app version to the Cloudflare feedback service. Device model and Android version are optional and off by default. No project media is attached. The service uses the request IP for rate limiting. Review reports by refreshing the Greenhouse cloud inbox.
+
+## Typography in 26.0.12.0
+
+Open Text to write a multiline title, or choose Typography and fades on an existing text layer. Tap a tab to close the keyboard and reveal its controls. Done commits the result. Cancel restores the previous title.
+
+- Styles includes Clean, Caption, Petal, Neon and Film, a color palette, size and opacity.
+- Fonts includes Nunito (bundled under the SIL Open Font License in app/src/main/res/raw/nunito_license.txt) and eight Android font choices. System faces can vary by device.
+- Layout adjusts letter and line spacing. Effects includes adjustable outline color and thickness, glow, shadow and caption background.
+- Fades sets each end in 50 ms steps up to five seconds. If both fades exceed the clip length they shrink proportionally. While composing, the title stays visible at the chosen opacity. Tap Done and play to see timing.
+
+## Home
+
+Choose **New project** to import footage. Projects shows drafts with a preview from the start of the first clip, duration and edit date. Tap a row to resume or the three dots to rename, duplicate, recover a previous edit when available, or delete it. Exports lists the videos and covers saved through Dahlia that Android makes available to this installation. Tap an export to open it or use its menu to bring up the system share sheet. The sort icon works in either tab. Tap the version for settings, storage details and the quick guide.
+
+## Versions
+
+The public name follows `YY.major.subchange.patch`. This development build uses versionCode 18. Increase that number with each distributed APK.
+
+## Patch 26.0.11.1
+
+- Open **Audio → Restore original sound** if the current video clip is muted or the original mix is at zero. Removing the last aligned extraction made with this build restores its source clip when the original mix is enabled. Older drafts can use the manual control.
+- Preview preloads upcoming audio. During continuous playback it adjusts secondary player speed by up to 2.5% to correct drift without repeated seeks. This correction only affects preview.
+- **Hear in** and **Hear out** isolate the selected track by default. Clear **Hear this track alone** to include the mix. Manual pause ends isolation.
+- Hold the middle of a title, sticker, image or video overlay on the timeline and drag sideways. A layer set to run until the project ends moves its start and keeps following the end. Trim the right edge first to move a fixed-length layer. Locked layers stay put.
+
+## New in 26.0.11.0
+
+The launcher and Home now share a layered pink and lavender dahlia. Android 13 and later can use a monochrome version with themed icons. Pink highlights identify the active tab, selected clip and playhead. The theme affects editor controls only.
+
+## New in 26.0.10.0
+
+- Tap a teal audio clip. Slide inside **Fade in** or **Fade out** to set up to ten seconds in 0.05-second increments. The two fades share the available clip length. **Match fades** copies the longer value to both sides, limited to half the playable length. **Reset fades** clears both. The timeline shows each ramp.
+- **Hear in** and **Hear out** play the transition in the mix with up to one extra second of context. Playback returns to the previous playhead when the sample finishes. Pausing manually stops at the current position.
+- Jump to either end of the track or duplicate it at the playhead. Copies count toward the four-track limit. Converting looping music to an editable track enables the fade controls.
+- **Settings → Preview gestures** now works on empty preview space in both editor layouts. Overlay dragging and resizing take priority. Samsung controls whether the app can open on its cover screen.
+
+## New in 26.0.9.0
+
+- Tap thumbnails in order. Use folders, category tabs and sorting to narrow the list. Tap a selected chip to remove it.
+- Use **Audio → Track at playhead**. Drag the middle of a teal clip to move it, or drag either end to shorten or extend it. Zoom in for short clips. The main timeline sets the project end. A longer song can be extended up to the source end after adding footage. Convert a repeating loop into a track to trim it. Older drafts try to recover source lengths when reopened.
+- Choose **Original filter**, **Music filter**, or tap a teal clip and choose **Filter**. Choose Clean to reset. Bass boost, Voice, Underwater, Telephone and Echo are processed locally for playback and MP4 rendering. Echo ends with the clip. Lower the mix levels if it distorts.
+- **Extract current clip** copies the trimmed audio of a normal-speed video to an editable track and mutes the original clip. Undo reverses both changes.
+- Optional **Settings → Preview gestures** works inside Dahlia. Double-tap and drag horizontally to scrub, double-tap and drag down to extract the current clip, or triple-tap to split the main track. This does not enable the app on restricted foldable displays. Samsung cover-screen availability and hardware playback still need testing.
+
+## New in 26.0.8.0
+
+- Tap the clock to step one frame on the editing grid. Zoom in to see the zero-based frame number. The grid follows the selected output FPS limit and uses 30 fps on Auto. Source frames may fall between grid lines, especially for variable-rate footage.
+- Tap a main clip and choose **Select** to move a group to the start or end, duplicate it after the last selected clip, or delete it. Selection order follows the timeline. One undo restores the group. Other tracks keep their project times.
+- **Copy style** applies selected rotation, crop, fade or mute settings from the active clip to checked clips. Playback speed and source trims stay intact.
+- Drag overlays to see center lines and a 5% inset guide. Hold an edge for the current length. Tap a layer to hide it from preview and export, or lock it against accidental edits. Tap again to restore it. Audio tracks can be muted without losing their volume.
+- Open **Settings** to disable alignment guides and center snapping or turn off ambient glow for black editor surfaces.
+- Replacing a missing main-track source reconnects all cuts from that file together. Choose matching media long enough to preserve all trims. Audio and overlay replacements are separate.
+- MP4 export warns when estimated temporary and saved file space exceeds available cache volume space. Actual sizes and available space on other volumes may differ.
+
+## Patch 26.0.7.1
+
+Recalculate preview dimensions when video size arrives after the canvas has been measured. Existing drafts need no changes.
+
+## New in 26.0.7.0
+
+Flick the timeline to glide for up to 440 ms. Touch it again to stop. Slow scrubbing, layer drags and pinches stay under direct control. Toggle timeline momentum and the short home entrance animation separately in Settings. Both respect Android's disabled animation setting.
+
+Open a title's style controls to change its typeface, choose from twelve colors, use italics or add a rounded caption background that contrasts with the text. Typeface availability varies by device.
+
+## Make an edit
+
+1. Choose **New project** and select videos, photos or both. The first item sets the frame. Use **Canvas** to change its aspect ratio. Swipe the toolbar to find **Add clip** and **Cover**.
+2. Drag the filmstrip under the playhead. Pinch to zoom, tap the ruler to jump, or tap the clock for fine seeking. Hold and drag a main clip to reorder it. **Split** cuts at the playhead. **Edit** includes trim, duplicate and delete.
+3. Tap the main track and choose **Adjust** for rotation, center crop, fit, fades, source replacement and either video speed (0.1× to 50×) and mute, or photo duration. Enable **Change pitch with speed** to raise the original audio pitch on faster clips and lower it on slower clips. It defaults to off. Tap **Apply clip changes** to save slider values. Fade in and fade out each run up to ten seconds or the clip duration, whichever is shorter. While paused, drag the main image in the preview to move it. **Center main image** resets its position. **Main track filter** affects original audio across the project. Photos default to three seconds. Use **Replace missing clip** under **Edit** if a main source moved.
+4. Add up to 15 text clips, three image overlays, one sticker and one experimental muted video overlay. Type below the preview and tap **Done** to apply. Drag, pinch or twist a visible layer to position, resize or rotate it. Hold a layer edge on the timeline to trim, or hold the middle to move it. Layer times stay fixed when the main track changes. The video overlay loops from project time zero.
+5. **Audio** mixes original sound with a looping music bed and up to four additional audio clips. **Track at playhead** imports a file. **Extract audio from video** uses that video's audio without creating a separate file. Scrub inside an audio clip and tap its lane for trims, splits, fades, volume or repositioning. Splits use another slot. Lower the levels if combined audio distorts.
+6. Hold the bookmark to mark a beat. Tap to manage markers. They stay out of the exported video. The question mark opens a guide with settings for snapping, haptics, waveforms and automatic resume.
+7. **Undo** and **Redo** cover up to 50 changes per session across clips, layers, markers, music and project settings. Reopening a project starts a new history.
+8. Tap the resolution to set output size, maximum frame rate and bitrate. The size estimate is approximate. Frame limits drop excess frames without interpolation. **Export** requests H.264 and AAC in Movies/Dahlia and tone maps HDR to SDR. **Cover** saves a separate JPEG in Pictures/Dahlia. Leave the app open with space for both a temporary file and its saved copy.
+
+## Local drafts
+
+Drafts save automatically in app-private preferences. Use the menu next to a project to rename, duplicate, recover a previous edit when available, or delete it. Drafts reference your originals. Keep those files available and grant continued access through Android's file picker. Deleting the app or clearing its data removes drafts. Export important work first. The app uses internet access for feedback. Editing stays local and requires no recording or broad media permissions.
+
+## Development
+
+Open this directory in Android Studio with JDK 17 and Android SDK 35. Use the included Gradle wrapper.
+
+```sh
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+On Windows use gradlew.bat. The usual debug APK location is app/build/outputs/apk/debug/app-debug.apk. The development signing key for the chat build is intentionally excluded. An independent build uses another key and cannot update that installation in place. Keep signing keys and credentials outside the repository.
+
+Robolectric runs on Android 13, 14 and 15 (API 33–35). Android 10 remains the minimum install version. The project tests exercise timeline boundaries, randomized splitting, undo and redo, audio processing, placement, Android layouts, draft recovery and Media3 composition setup. Robolectric tests use synthetic references and do not render real footage.
+
+## Before public release
+
+Test real clips and exports on the S23 FE, especially mixed portrait and landscape footage, silent clips, 1080p60 playback, overlay timing after cuts, long audio sync and export cancellation. Video overlay requires multiple hardware decoders and remains experimental. Codec capabilities vary. Test thermal behavior, memory, Android gesture and button navigation, and storage exhaustion. Review project recovery, accessibility, release signing, dependency notices and public branding before publishing.

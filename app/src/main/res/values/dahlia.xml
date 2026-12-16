@@ -1,0 +1,8 @@
+<resources>
+    <color name="night">#180D21</color>
+    <style name="DahliaTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FFB2D2</item>
+        <item name="android:colorControlActivated">#FFB2D2</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

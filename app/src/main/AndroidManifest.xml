@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+<uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+<application android:enableOnBackInvokedCallback="false" android:label="Dahlia" android:roundIcon="@drawable/bloom" android:icon="@drawable/bloom" android:allowBackup="false" android:theme="@style/DahliaTheme">
+<activity android:windowSoftInputMode="adjustResize" android:name=".Editor" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity></application></manifest>
