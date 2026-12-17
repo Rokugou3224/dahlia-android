@@ -6,8 +6,8 @@ android {
         applicationId 'dev.dahlia.editor'
         minSdk 29
         targetSdk 35
-        versionCode 18
-        versionName '26.0.15.0'
+        versionCode 22
+        versionName '26.0.15.2'
     }
 }
 

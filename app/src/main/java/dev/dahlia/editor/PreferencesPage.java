@@ -78,12 +78,38 @@ final class PreferencesPage {
         page("Settings",d::dismiss);
         section("Your workspace");
         link("Appearance",Palette.modes[e.palette.mode]+"   ·   "+Appearance.hex(e.palette.raw),()->new Appearance(this).show());
+        link("Imported fonts","Add and manage TTF and OTF files",()->e.fonts.manage(this));
         link("Editing preferences","Gestures, snapping, playback and haptics",e::editorSettings);
+        link("Diagnostics","Run Dahlia Bloom and compare performance",()->new Benchmark(this).show());
         section("Help shape Dahlia");
+        link("Community & support","Discord, email and GitHub",this::community);
         link("Suggest a feature","Tell Roku what you’d like to make",()->new Feedback(this,false).show());
         link("Report a bug","Describe a problem or unexpected result",()->new Feedback(this,true).show());
         section("Project");
         link("About Dahlia","By Roku   ·   "+version(),this::about);
+    }
+    void external(String url){
+        try{
+            String action=url.startsWith("mailto:")?android.content.Intent.ACTION_SENDTO:android.content.Intent.ACTION_VIEW;
+            e.startActivity(new android.content.Intent(action,android.net.Uri.parse(url)));
+        }catch(android.content.ActivityNotFoundException|SecurityException ex){
+            e.toast("No app could open this link. Hold the address to copy it.");
+        }
+    }
+    void contact(String title,String url){
+        link(title,"Open in another app",()->external(url));
+        label(content,url.replace("mailto:",""),14,e.palette.muted,500).setTextIsSelectable(true);
+        space(10);
+    }
+    void community(){
+        page("Community & support",this::main);
+        section("Meet other editors");
+        contact("Join Dahlia Editing","https://discord.gg/NftwBjjD4T");
+        section("Get help");
+        contact("Email Roku","mailto:DahliaByRoku@gmail.com");
+        section("Contribute to Dahlia");
+        note("Report an issue with steps to reproduce it, or fork the Android project and open a pull request. Include what changed and how you tested it.");
+        contact("Android source on GitHub","https://github.com/Rokugou3224/dahlia-android");
     }
     void about(){
         page("About Dahlia",this::main);

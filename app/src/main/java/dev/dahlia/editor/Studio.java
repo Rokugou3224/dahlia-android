@@ -210,7 +210,7 @@ final class Studio extends ViewGroup {
     Typography typography;
     void renderTitle(){
         String value=input.getText().toString().trim();
-        try{e.stage.preview=value.isEmpty()?null:Layer.styled(value,typography.style.data());}
+        try{e.stage.preview=value.isEmpty()?null:Layer.styled(value,typography.style.data(),e.fonts);}
         catch(org.json.JSONException ex){e.stage.preview=null;}
         e.stage.refresh();
     }

@@ -77,7 +77,8 @@ final class Render {
 
     static Composition project(Draft d,Layer[] layers,Uri song,int original,int music) {
         List<TextureOverlay> images=new ArrayList<>();
-        for(int i=0;i<layers.length;i++)if(i!=2 && layers[i]!=null && !layers[i].hidden)images.add(layers[i].effect(d.timeline.total));
+        int span=d.span(layers);
+        for(int i=0;i<layers.length;i++)if(i!=2 && layers[i]!=null && !layers[i].hidden)images.add(layers[i].effect(span));
         List<Effect> effects=new ArrayList<>();
         if(d.fps>0)effects.add(FrameDropEffect.createDefaultFrameDropEffect(d.fps));
         else for(Timeline.Clip c:d.timeline.clips)if(c.fast()){effects.add(FrameDropEffect.createDefaultFrameDropEffect(60));break;}
@@ -119,6 +120,11 @@ final class Render {
             main.add(builderItem.setRemoveAudio(original==0 || c.photo() || c.fast())
                 .setEffects(new Effects(original==0 || c.photo() || c.fast()?Collections.emptyList():Tone.chain(audio(c.mute?0:original,c.speed,c.length,c.fadeIn,c.fadeOut,c.pitch()),d.originalFilter),perClip)).build());
         }
+        if(span>d.timeline.total){
+            Timeline.Clip black=new Timeline.Clip("android.resource://dev.dahlia.editor/raw/timeline_black",0,span-d.timeline.total,"image/png");
+            main.add(new EditedMediaItem.Builder(item(black)).setFrameRate(d.fps==0?30:d.fps).setRemoveAudio(true)
+                .setEffects(new Effects(Collections.emptyList(),Collections.singletonList(Presentation.createForWidthAndHeight(d.width,d.height,Presentation.LAYOUT_SCALE_TO_FIT)))).build());
+        }
         List<EditedMediaItemSequence> sequences=new ArrayList<>();
         Layer pip=layers[2]!=null && !layers[2].hidden?layers[2]:null;
         // Media3 draws the primary sequence on top. The non-looping edit fixes the end.
@@ -133,7 +139,7 @@ final class Render {
                 .setRemoveVideo(true).setEffects(new Effects(Tone.chain(gain(music),d.musicFilter),Collections.emptyList())).build();
             sequences.add(new EditedMediaItemSequence.Builder(track).setIsLooping(true).build());
         }
-        for(Sound s:d.sounds)if(!s.muted && s.at<d.timeline.total && s.volume>0)sequences.add(s.sequence(d.timeline.total));
+        for(Sound s:d.sounds)if(!s.muted && s.at<span && s.volume>0)sequences.add(s.sequence(span));
         Composition.Builder builder=new Composition.Builder(sequences)
             .experimentalSetForceAudioTrack(original>0 && main.size()>1)
             .setEffects(new Effects(Collections.emptyList(),effects))
@@ -186,7 +192,8 @@ final class Render {
         int position=t.sourceTime(ms);
         try(MediaMetadataRetriever r=new MediaMetadataRetriever()){
             Bitmap b;
-            if(t.clips.get(t.index(ms)).photo())b=Photos.read(context,source,2160);
+            if(ms>=t.total)b=Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888);
+            else if(t.clips.get(t.index(ms)).photo())b=Photos.read(context,source,2160);
             else{
                 r.setDataSource(context,source);
                 b=r.getScaledFrameAtTime(position*1000L,MediaMetadataRetriever.OPTION_CLOSEST,2160,2160);
@@ -210,7 +217,7 @@ final class Render {
             p.setAlpha(Math.round(255*clip.opacity(ms-t.offsets[index])));
             c.save();
             
-            c.drawBitmap(b,m,p);c.restore();
+            if(ms<t.total)c.drawBitmap(b,m,p);c.restore();
             Layer pip=layers[2]!=null && !layers[2].hidden?layers[2]:null;
             if(pip!=null && pip.visible(ms)){
                 try(MediaMetadataRetriever v=new MediaMetadataRetriever()){
@@ -224,7 +231,7 @@ final class Render {
                     c.drawBitmap(frame,null,rect,p);c.restore();
                 }
             }
-            for(int i=0;i<layers.length;i++)if(i!=2 && layers[i]!=null && layers[i].visible(ms))layers[i].draw(c,w,h,layers[i].opacity(ms,t.total));
+            for(int i=0;i<layers.length;i++)if(i!=2 && layers[i]!=null && layers[i].visible(ms))layers[i].draw(c,w,h,layers[i].opacity(ms,draft.span(layers)));
             try(FileOutputStream out=new FileOutputStream(file)){
                 if(!result.compress(Bitmap.CompressFormat.JPEG,95,out)) throw new IOException("JPEG failed");
             }

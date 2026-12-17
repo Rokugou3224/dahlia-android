@@ -19,6 +19,8 @@ final class Sound {
     }
     Sound(JSONObject j)throws JSONException{
         this(j.getString("uri"),j.getInt("at"),j.getInt("offset"),j.getInt("ms"));
+        if(uri.isEmpty() || at<0 || offset<0 || ms<=0 || (long)at+ms>=Integer.MAX_VALUE ||
+            (long)offset+ms>Integer.MAX_VALUE)throw new JSONException("Invalid audio range");
         knownLength=j.optBoolean("knownLength",j.has("sourceMs"));sourceMs=Math.max(sourceMs,j.optInt("sourceMs"));filter=Tone.valid(j.optInt("filter"));
         extracted=j.optBoolean("extracted");muted=j.optBoolean("muted");volume=j.getInt("vol");in=j.optInt("in");out=j.optInt("out");
     }

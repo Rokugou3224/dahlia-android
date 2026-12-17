@@ -174,6 +174,7 @@ final class MediaShelf extends BaseAdapter {
         access.setVisibility(full?View.GONE:View.VISIBLE);
         access.setText(any?"Manage access":"Allow access");
         boolean library=any;
+        long loading=Diagnostics.now();
         pool.execute(()->{
             ArrayList<Entry> result=new ArrayList<>();
             if(library){
@@ -185,6 +186,7 @@ final class MediaShelf extends BaseAdapter {
             e.main.post(()->{
                 if(id!=generation||!page.d.isShowing())return;
                 all.clear();all.addAll(result);refresh();
+                Diagnostics.draw(page.content,audio?"Audio browser":"Media browser",loading);
             });
         });
     }

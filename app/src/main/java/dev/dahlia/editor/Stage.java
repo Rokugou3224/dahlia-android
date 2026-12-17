@@ -38,6 +38,7 @@ final class Stage extends FrameLayout {
     }
     private float dx,dy;
 
+    void mainVisible(boolean visible){frameBox.setVisibility(visible?VISIBLE:INVISIBLE);}
     void grade(Look look){
         if(!look.graded()){frameBox.setLayerType(View.LAYER_TYPE_NONE,null);return;}
         Paint paint=new Paint();paint.setColorFilter(new ColorMatrixColorFilter(look.matrix()));

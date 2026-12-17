@@ -153,4 +153,52 @@ public class HomeTest {
             assertEquals(expected,Palette.resolve(mode,h));
         }
     }
+    @Test public void bloomReportAndIsolation() throws Exception {
+        Editor e=Robolectric.buildActivity(Editor.class).setup().get();
+        PreferencesPage page=new PreferencesPage(e);page.main();
+        Map<String,?> before=new HashMap<>(e.drafts().getAll());
+        ((View)find(page.frame,"Diagnostics").getParent().getParent()).performClick();
+        assertNotNull(find(page.frame,"Run benchmark"));
+        Benchmark b=new Benchmark(page);
+        assertEquals(6000,Benchmark.project().timeline.total);
+        assertEquals(1,Benchmark.composition().sequences.size());
+        b.runs=3;
+        b.samples[0][0]=29;b.samples[0][1]=30;b.samples[0][2]=10;
+        b.samples[3][0]=2000;b.samples[3][1]=5000;b.samples[3][2]=1300;
+        b.peak=512*1024;
+        b.complete();
+        String report=e.prefs().getString(Benchmark.LAST,"");
+        assertTrue(report.contains("29.0 fps"));assertTrue(report.contains("2.00 s"));
+        assertTrue(report.contains("512 MiB"));assertFalse(report.contains("content://"));
+        find(page.frame,"Review for Greenhouse").performClick();
+        assertNotNull(find(page.frame,"Send benchmark"));assertFalse(page.sending);
+        b.results(report);find(page.frame,"Clear result").performClick();
+        assertFalse(e.prefs().contains(Benchmark.LAST));
+        assertEquals(before,e.drafts().getAll());page.d.dismiss();
+    }
+    @Test public void cancelBloomBeforePlayback() throws Exception {
+        Editor e=Robolectric.buildActivity(Editor.class).setup().get();
+        PreferencesPage page=new PreferencesPage(e);Benchmark b=new Benchmark(page);
+        b.show();b.start(3);assertSame(b,e.benchmark);
+        b.temp=java.io.File.createTempFile("bloom-", ".mp4",e.getCacheDir());
+        java.io.File partial=b.temp;
+        page.back.run();assertFalse(partial.exists());assertNull(e.benchmark);
+        assertFalse(page.frame.getKeepScreenOn());assertNull(b.player);
+        assertNotNull(find(page.frame,"Run benchmark"));page.d.dismiss();
+    }
+    @Test public void diagnosticReadings(){
+        Editor e=Robolectric.buildActivity(Editor.class).setup().get();
+        Diagnostics.Stats s=new Diagnostics.Stats();
+        s.add(16);s.add(8);
+        assertEquals("8 ms · avg 12 · max 16 · 2 runs",s.toString());
+        Diagnostics.end("Media browser",Diagnostics.now());
+        PreferencesPage p=new PreferencesPage(e);
+        new Benchmark(p).show();
+        ((android.view.View)find(p.frame,"Session diagnostics").getParent().getParent()).performClick();
+        assertTrue(Diagnostics.timings().contains("Media browser"));
+        assertFalse(Diagnostics.device(e).contains("content://"));
+        find(p.frame,"Clear timings").performClick();
+        assertFalse(Diagnostics.timings().contains("Media browser"));
+        p.back.run();assertNotNull(find(p.frame,"Run benchmark"));p.d.dismiss();
+    }
 }

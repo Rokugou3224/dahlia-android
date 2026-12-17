@@ -279,7 +279,8 @@ public class EssentialsTest {
         assertEquals(2,result.sequences.get(1).editedMediaItems.size());
         androidx.media3.common.MediaItem.ClippingConfiguration range=result.sequences.get(2).editedMediaItems.get(0).mediaItem.clippingConfiguration;
         assertEquals(100,range.startPositionMs);
-        assertEquals(4100,range.endPositionMs);
+        assertEquals(6100,range.endPositionMs);
+        assertEquals(6000,d.span(null));
     }
     @Test public void independentTitlesHistoryAndBackup() throws Exception {
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
@@ -446,5 +447,41 @@ public class EssentialsTest {
         d.timeline=new Timeline(java.util.Collections.singletonList(c));
         assertEquals(3000,d.timeline.sourceTime(40));
         assertTrue(Render.project(d,new Layer[8],null,100,50).sequences.get(0).editedMediaItems.get(0).removeAudio);
+    }
+    @Test public void extendTitleAndRestore() throws Exception {
+        Editor e=Robolectric.buildActivity(Editor.class).setup().get();
+        try{
+            Draft d=old();d.title="Outro";e.open(d);e.seek(3500);
+            Filmstrip f=e.strip;
+            f.measure(View.MeasureSpec.makeMeasureSpec(e.dp(400),View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(e.dp(300),View.MeasureSpec.EXACTLY));
+            f.layout(0,0,e.dp(400),e.dp(300));f.rows();
+            float y=f.ruler+f.mainH+2.5f*f.rowH;
+            f.onTouchEvent(android.view.MotionEvent.obtain(0,0,0,f.x(4000),y,0));f.beginLayerDrag();
+            assertSame(e.stage.layers[1],f.selected);
+            for(int a:new int[]{2,1})f.onTouchEvent(android.view.MotionEvent.obtain(0,700,a,f.x(5500),y,0));
+            assertEquals(5500,e.duration,1);assertEquals(4000,d.timeline.total);
+            assertEquals(e.duration,f.getMax());
+            e.seek(5000);assertNull(e.stage.clip);e.persist();
+            Draft saved=Draft.read(d.id,e.drafts().getString(d.id,""));
+            assertEquals(5500,saved.span(null),1);
+            Composition result=Render.project(d,e.stage.layers,null,100,50);
+            assertEquals(2,result.sequences.get(0).editedMediaItems.size());
+            e.home();e.open(saved);assertEquals(5500,e.duration,1);
+            e.stage.layers[1]=null;e.title="";e.update();
+            assertEquals(4000,e.duration);assertNotNull(e.stage.clip);
+        }finally{e.home();}
+    }
+    @Test public void extendedAudioTimeline() throws Exception {
+        Editor e=Robolectric.buildActivity(Editor.class).setup().get();
+        try{
+            Draft d=old();Sound sound=new Sound("content://samples/a",3500,0,5000);
+            d.sounds.add(sound);e.open(d);assertEquals(8500,e.duration);
+            e.seek(7200);assertNull(e.stage.clip);
+            e.seek(1000);assertNotNull(e.stage.clip);
+            assertEquals(8500,Draft.read("saved",d.encode()).span(null));
+            assertEquals(2,Render.project(d,e.stage.layers,null,100,50).sequences.get(0).editedMediaItems.size());
+            e.removeTrack(sound);e.update();assertEquals(4000,e.duration);
+        }finally{e.home();}
     }
 }

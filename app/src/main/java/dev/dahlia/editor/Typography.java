@@ -13,7 +13,7 @@ final class Typography extends LinearLayout {
     final LinearLayout controls,tabs;
     final ScrollView scroll;
     final Runnable redraw;
-    int selected;
+    int selected,fontPage;
     static final int[] COLORS={Color.WHITE,Color.BLACK,0xffeeee55,0xffff77ad,0xff60e5ec,0xffaa90ff,
         0xffff7066,0xffffaa52,0xffbbf775,0xff49dca2,0xff6da6ff,0xffc7c7cc};
     Typography(Editor editor,Runnable redraw){
@@ -95,6 +95,10 @@ final class Typography extends LinearLayout {
     void toggle(LinearLayout row,String name,boolean on,Runnable action){
         chip(row,name,on,()->{action.run();redraw.run();showTools();});
     }
+    void choose(String id){
+        style.custom=id;style.font=0;selected=1;
+        fontPage=Math.max(0,new java.util.ArrayList<>(e.fonts.entries().keySet()).indexOf(id)/6);redraw.run();showTools();
+    }
     void showTools(){
         for(int i=0;i<tabs.getChildCount();i++){
             TextView tab=(TextView)tabs.getChildAt(i);
@@ -110,7 +114,7 @@ final class Typography extends LinearLayout {
             for(int i=0;i<names.length;i++){
                 int k=i;
                 TextView sample=chip(row,names[k],false,()->{
-                    style.font=faces[k];style.ink=inks[k];style.italic=k==4;
+                    style.custom="";style.font=faces[k];style.ink=inks[k];style.italic=k==4;
                     style.outline=k==1;style.edge=Color.BLACK;style.stroke=10;
                     style.shadow=k==2||k==4;style.glow=k==3;style.backplate=k==1;
                     redraw.run();showTools();
@@ -122,18 +126,32 @@ final class Typography extends LinearLayout {
             slider("Size",Math.round(style.size*100),5,100,"%",v->style.size=v/100f);
             slider("Opacity",Math.round(style.alpha*100),1,100,"%",v->style.alpha=v/100f);
         }else if(selected==1){
-            String[] names={"Sans","Serif","Mono","Script","Condensed","Rounded","Light","Black","Nunito"};
-            for(int i:new int[]{8,0,1,2,3,4,5,6,7}){
-                TextView sample=chip(row,names[i],style.font==i,()->{
-                    style.font=i;
-                    for(int j=0;j<row.getChildCount();j++){
-                        TextView v=(TextView)row.getChildAt(j);tint(v,v.getText().equals(names[i]),0xff242329);
-                    }
-                    redraw.run();
-                });
-                sample.setTypeface(Layer.face(i,false));
+            chip(row,"＋ Import",false,()->e.fonts.pick(this,null));
+            toggle(row,"Italic",style.italic,()->style.italic=!style.italic);
+            java.util.Map<String,String> fonts=e.fonts.entries();
+            if(fontPage*6>=fonts.size())fontPage=0;
+            if(fontPage>0)chip(row,"Previous",false,()->{fontPage--;showTools();});
+            int index=0;
+            for(java.util.Map.Entry<String,String> entry:fonts.entrySet()){
+                if(index++<fontPage*6)continue;
+                if(index>fontPage*6+6)break;
+                String id=entry.getKey();
+                String label=entry.getValue();
+                if(java.util.Collections.frequency(fonts.values(),label)>1)label+=" · "+id.substring(0,6);
+                TextView sample=chip(row,label,style.custom.equals(id),()->choose(id));
+                sample.setTypeface(e.fonts.get(id));
+                sample.setContentDescription(entry.getValue()+" "+id.substring(0,6));
             }
-            toggle(strip(controls),"Italic",style.italic,()->style.italic=!style.italic);
+            if(fonts.size()>(fontPage+1)*6)chip(row,"Next",false,()->{fontPage++;showTools();});
+            LinearLayout built=strip(controls);
+            String[] names={"Sans","Serif","Mono","Script","Condensed","Rounded","Light","Black","Nunito",
+                "Thin","Medium","Serif Mono","Casual","Nunito Regular"};
+            for(int i:new int[]{8,13,0,1,2,3,4,5,6,7,9,10,11,12}){
+                TextView sample=chip(built,names[i],style.custom.isEmpty()&&style.font==i,()->{
+                    style.custom="";style.font=i;redraw.run();showTools();
+                });
+                sample.setTypeface(Layer.face(i,style.italic));
+            }
         }else if(selected==2){
             controls.removeViewAt(0);
             slider("Letter spacing",style.tracking,-5,40,"%",v->style.tracking=v);

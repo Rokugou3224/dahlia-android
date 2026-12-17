@@ -22,6 +22,21 @@ final class Draft {
     int width,height,original=100,music=55,cursor;
     long updated;
     Timeline timeline;
+    int musicSpan;
+    int span(Layer[] live){
+        int length=Math.max(timeline.total,musicSpan);
+        for(Sound s:sounds)length=Math.max(length,(int)Math.min(Integer.MAX_VALUE-1L,(long)s.at+s.ms));
+        for(int i=0;i<layers.length;i++){
+            Layer l=live!=null&&i<live.length?live[i]:null;
+            int end=l!=null?l.end:live==null&&layers[i]!=null?layers[i].optInt("end"):0;
+            if(end!=Integer.MAX_VALUE)length=Math.max(length,end);
+            else{
+                int start=l!=null?l.start:layers[i].optInt("start");
+                if(start>=timeline.total)length=Math.max(length,(int)Math.min(Integer.MAX_VALUE-1L,start+1000L));
+            }
+        }
+        return length;
+    }
     final JSONObject[] layers=new JSONObject[Layer.COUNT];
 
     static List<Timeline.Clip> probe(Context context,List<Uri> videos,Draft first) throws Exception {
@@ -59,10 +74,11 @@ final class Draft {
         Draft d=new Draft();
         d.id=id; d.name=j.getString("name"); d.updated=j.getLong("updated");
         d.width=j.getInt("width");d.height=j.getInt("height");
+        if(d.width<=0 || d.height<=0)throw new JSONException("Invalid canvas dimensions");
         d.cursor=j.getInt("cursor");d.original=j.getInt("original");d.music=j.getInt("music");
         d.image=j.optString("image");d.title=j.optString("title");
         d.musicFilter=Tone.valid(j.optInt("musicFilter"));d.originalFilter=Tone.valid(j.optInt("originalFilter"));
-        d.audio=j.optString("audio");d.pip=j.optString("pip");
+        d.audio=j.optString("audio");d.musicSpan=j.optInt("musicSpan");d.pip=j.optString("pip");
         List<Timeline.Clip> clips=new ArrayList<>();
         JSONArray a=j.getJSONArray("clips");
         for(int i=0;i<a.length();i++){
@@ -80,6 +96,7 @@ final class Draft {
         d.sourceWidth=j.optInt("sourceWidth",d.width);d.sourceHeight=j.optInt("sourceHeight",d.height);
         for(int i=0;i<d.extra.length;i++)d.extra[i]=j.optString("extra"+i);
         JSONArray sounds=j.optJSONArray("sounds");
+        if(sounds!=null && sounds.length()>4)throw new JSONException("Too many audio tracks");
         if(sounds!=null)for(int i=0;i<sounds.length();i++)d.sounds.add(new Sound(sounds.getJSONObject(i)));
         return d;
     }
@@ -87,7 +104,7 @@ final class Draft {
         JSONObject j=new JSONObject();
         j.put("name",name).put("updated",updated).put("width",width).put("height",height)
             .put("cursor",cursor).put("original",original).put("music",music)
-            .put("musicFilter",musicFilter).put("originalFilter",originalFilter).put("image",image).put("title",title).put("audio",audio).put("pip",pip);
+            .put("musicFilter",musicFilter).put("originalFilter",originalFilter).put("image",image).put("title",title).put("musicSpan",musicSpan).put("audio",audio).put("pip",pip);
         JSONArray a=new JSONArray();
         for(Timeline.Clip c:timeline.clips)a.put(new JSONArray().put(c.uri).put(c.from).put(c.to).put(c.mime).put(c.speed).put(c.rotation).put(c.mute).put(c.fill).put(c.fadeIn).put(c.fadeOut).put(c.shiftX).put(c.shiftY).put(c.followPitch).put(c.look.data()));
         j.put("clips",a);

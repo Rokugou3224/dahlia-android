@@ -33,12 +33,13 @@ final class Home extends LinearLayout {
 
     private static final class Entry {
         Draft project;
+        boolean recovery;
         String name,mime;
         long modified;
         Uri uri;
         int duration;
         Entry(Draft d){
-            project=d;name=d.name;modified=d.updated;duration=d.timeline.total;
+            project=d;name=d.name;modified=d.updated;duration=d.span(null);
             uri=Uri.parse(d.timeline.clips.get(0).uri);
         }
         Entry(Uri uri,String name,long modified,String mime,int duration){
@@ -198,7 +199,15 @@ final class Home extends LinearLayout {
         select(false);
         for(Map.Entry<String,?> entry:editor.drafts().getAll().entrySet()){
             try{items.add(new Entry(Draft.read(entry.getKey(),(String)entry.getValue())));}
-            catch(Exception err){failed=true;}
+            catch(Exception err){
+                try{
+                    String id=entry.getKey();
+                    Draft backup=Draft.read(id,editor.prefs().getString("backup:"+id,""));
+                    Entry fallback=new Entry(backup);
+                    fallback.recovery=true;
+                    items.add(fallback);
+                }catch(Exception unavailable){failed=true;}
+            }
         }
         if(failed)editor.toast("A project could not be read. Its saved data was kept.");
         sort();
@@ -341,6 +350,14 @@ final class Home extends LinearLayout {
                 System.currentTimeMillis(),android.text.format.DateUtils.MINUTE_IN_MILLIS).toString();
             detail.setText(kind+"  ·  "+date);
             badge.setText(item.duration>0?String.format(Locale.US,"%d:%02d",item.duration/60000,item.duration/1000%60):kind);
+            more.setVisibility(item.recovery?GONE:VISIBLE);
+            if(item.recovery){
+                detail.setText("Damaged project · Tap to recover a copy");
+                setOnClickListener(v->editor.restoreCopy(item.project));
+                more.setOnClickListener(null);
+                thumbnail(item,image);
+                return;
+            }
             setOnClickListener(v->{if(file)external(item,false);else editor.open(item.project);});
             more.setContentDescription((file?"Share ":"Manage ")+item.name);
             more.setOnClickListener(v->{if(file)external(item,true);else editor.manage(item.project);});

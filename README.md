@@ -1,4 +1,28 @@
-# Dahlia 26.0.15.0 — A Wave of Emotion
+# Dahlia 26.0.15.2 — Community and typography
+
+In Text → Fonts, tap Import to preview and apply a .ttf or .otf file up to 12 MiB. Tap Done to save the title. The file is copied into app storage and stays on this device. Removing a font under Settings → Imported fonts hides it from the picker and keeps the copy if a project, undo history or backup still uses it. Keep the original font file before uninstalling or clearing app data.
+
+Settings → Community & support includes the Discord invite, email and GitHub contribution information.
+
+If a saved project is unreadable and a valid backup exists, tap its recovery card to create a separate copy. The damaged save is preserved. This build also fixes clip selection, fade limits and restoring sound after cuts or repeated footage.
+
+Settings → Diagnostics → Session diagnostics tracks process startup, activity creation, home and editor drawing, returns, media browsing, first video frame, music waveform and successful saves. Times use uptime and exclude deep sleep. First draw can precede visible content or animation completion. Measurements stay in memory until cleared or the process ends. Device readings refresh on demand.
+
+Open Settings → Diagnostics → Run benchmark. For comparisons use three runs on a cool phone with the same power settings. Bloom 1 uses a six-second 1280 × 720, 30 fps H.264/AAC test pattern generated with FFmpeg testsrc and sine. The muted preview uses ExoPlayer. Export uses Dahlia’s Media3 composition with a title over the sample. The app removes its temporary MP4 after completion or cancellation.
+
+The report measures rendered frames per second during playback, dropped frames, time to first rendered frame from player creation, export time and size. Three-run mode gives per-metric medians. Peak app memory is the highest process RSS sample taken every 400 ms across the session. Available device RAM is measured at the end. These measurements do not cover app startup, device battery consumption or complex multi-layer projects.
+
+The latest result is stored locally. Review and edit the report before sending it to Greenhouse as a suggestion. You can also use Android sharing or clear the saved result.
+
+## Timeline selection and duration
+
+Tap a clip or hold a layer to highlight it with the current accent color and an outline. Tap the time ruler to clear selection.
+
+Hold the right edge of a title, sticker, image or video overlay and drag past the last main clip. Audio tracks can also extend past the footage, up to the end of their source. The playhead can move through the extra time. Preview and export use a black canvas there, with other layers and audio still active. The plus button stays beside the last main clip.
+
+The project follows the longest timed asset. Shorten or remove that asset to shrink the project. New music loops play at least once. Existing saved loops keep their previous behavior.
+
+## Dahlia 26.0.15.0 — A Wave of Emotion
 
 ## Motion and color
 
@@ -41,7 +65,7 @@ Use Suggest a feature or Report a bug to send a title, description, report type 
 Open Text to write a multiline title, or choose Typography and fades on an existing text layer. Tap a tab to close the keyboard and reveal its controls. Done commits the result. Cancel restores the previous title.
 
 - Styles includes Clean, Caption, Petal, Neon and Film, a color palette, size and opacity.
-- Fonts includes Nunito (bundled under the SIL Open Font License in app/src/main/res/raw/nunito_license.txt) and eight Android font choices. System faces can vary by device.
+- Fonts includes Nunito (bundled under the SIL Open Font License in app/src/main/res/raw/nunito_license.txt) at two weights and twelve Android font choices. System faces can vary by device.
 - Layout adjusts letter and line spacing. Effects includes adjustable outline color and thickness, glow, shadow and caption background.
 - Fades sets each end in 50 ms steps up to five seconds. If both fades exceed the clip length they shrink proportionally. While composing, the title stays visible at the chosen opacity. Tap Done and play to see timing.
 
@@ -74,7 +98,7 @@ The launcher and Home now share a layered pink and lavender dahlia. Android 13 a
 ## New in 26.0.9.0
 
 - Tap thumbnails in order. Use folders, category tabs and sorting to narrow the list. Tap a selected chip to remove it.
-- Use **Audio → Track at playhead**. Drag the middle of a teal clip to move it, or drag either end to shorten or extend it. Zoom in for short clips. The main timeline sets the project end. A longer song can be extended up to the source end after adding footage. Convert a repeating loop into a track to trim it. Older drafts try to recover source lengths when reopened.
+- Use **Audio → Track at playhead**. Drag the middle of a teal clip to move it, or drag either end to shorten or extend it. Zoom in for short clips. A longer song extends the project even without more footage. Convert a repeating loop into a track to trim it. Older drafts try to recover source lengths when reopened.
 - Choose **Original filter**, **Music filter**, or tap a teal clip and choose **Filter**. Choose Clean to reset. Bass boost, Voice, Underwater, Telephone and Echo are processed locally for playback and MP4 rendering. Echo ends with the clip. Lower the mix levels if it distorts.
 - **Extract current clip** copies the trimmed audio of a normal-speed video to an editable track and mutes the original clip. Undo reverses both changes.
 - Optional **Settings → Preview gestures** works inside Dahlia. Double-tap and drag horizontally to scrub, double-tap and drag down to extract the current clip, or triple-tap to split the main track. This does not enable the app on restricted foldable displays. Samsung cover-screen availability and hardware playback still need testing.

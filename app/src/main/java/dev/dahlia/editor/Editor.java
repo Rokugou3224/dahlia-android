@@ -22,6 +22,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 
 public class Editor extends Activity {
     static final int VIDEO=1, IMAGE=2, MUSIC=3,ADD=4,PIP=5;
+    final FontLibrary fonts=new FontLibrary(this);
     final Handler main=new Handler(Looper.getMainLooper());
     final ExecutorService io=Executors.newFixedThreadPool(2);
     LinearLayout root;
@@ -50,6 +51,7 @@ public class Editor extends Activity {
     void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
 
     @Override public void onCreate(Bundle state){
+        long created=Diagnostics.now();
         super.onCreate(state);
         try{Layer.nunito=getResources().getFont(R.font.nunito);}catch(android.content.res.Resources.NotFoundException ignored){}
         root=column();
@@ -72,6 +74,7 @@ public class Editor extends Activity {
             return w;
         });
         setContentView(root);
+        Diagnostics.start(root,created);
         home();
         String pending=state!=null?state.getString("draft"):enabled("Resume after interruption")?prefs().getString("active",null):null;
         if(pending==null && state==null && enabled("Opening animation") && android.animation.ValueAnimator.areAnimatorsEnabled()){
@@ -137,12 +140,16 @@ public class Editor extends Activity {
         int gap=draft==null?dp(16):0;
         root.setPadding(safe.left+gap,safe.top+(draft==null?dp(14):0),safe.right+gap,safe.bottom+(draft==null?dp(18):0));
     }
+    long exportStarted;
+    @Override public void onRestart(){long t=Diagnostics.now();super.onRestart();Diagnostics.draw(root,"Return to app",t);}
     void home(){
+        long homeStart=Diagnostics.now();
         closePlayers();
-        draft=null;history=null;navigation();applyInsets();
+        draft=null;history=null;journal=null;title="";missing.clear();relink=-1;navigation();applyInsets();
         root.removeAllViews();
         library=new Home(this);
         root.addView(library,MATCH_PARENT,MATCH_PARENT);
+        Diagnostics.draw(library,"Home layout to draw",homeStart);
     }
     void navigation(){
         boolean hide=draft!=null;
@@ -254,6 +261,7 @@ public class Editor extends Activity {
         undo.setAlpha(undo.isEnabled()?1:.35f);redo.setAlpha(redo.isEnabled()?1:.35f);
     }
     void settingsForClip(int index,Timeline.Clip c){
+        if(strip.getProgress()>=draft.timeline.total&&duration>draft.timeline.total)seek(draft.timeline.offsets[index]);
         pause();
         LinearLayout page=column();
         Dialog box=panel("Clip "+(index+1)+"   ·   "+time(c.length),page);
@@ -332,7 +340,7 @@ public class Editor extends Activity {
     }
     void soundImport(Uri uri){
         Draft target=draft;
-        int at=Math.min(strip.getProgress(),duration-1);
+        int at=strip.getProgress();
         io.execute(()->{
             try(android.media.MediaMetadataRetriever r=new android.media.MediaMetadataRetriever()){
                 r.setDataSource(this,uri);
@@ -342,7 +350,7 @@ public class Editor extends Activity {
                 main.post(()->{
                     if(target!=draft || isDestroyed())return;
                     if(ms<=0 || draft.sounds.size()>=4)return;
-                    Sound added=new Sound(uri.toString(),at,0,Math.min(ms,duration-at));
+                    Sound added=new Sound(uri.toString(),at,0,Math.min(ms,Integer.MAX_VALUE-1-at));
                     added.sourceMs=ms;draft.sounds.add(added);update();
                     toast("Audio added at "+time(at));
                 });
@@ -381,14 +389,29 @@ public class Editor extends Activity {
     void removeTrack(Sound s){
         draft.sounds.remove(s);s.release();
         if(!s.extracted || originalVolume==0)return;
-        for(Sound other:draft.sounds)if(other.extracted && other.uri.equals(s.uri))return;
         Timeline t=draft.timeline;
-        int index=t.index(s.at);
-        Timeline.Clip clip=t.clips.get(index);
-        if(clip.mute && clip.uri.equals(s.uri) && s.offset-clip.from==s.at-t.offsets[index]){
-            restoreOriginal(index);
+        ArrayList<Timeline.Clip> clips=new ArrayList<>(t.clips);
+        boolean restored=false;
+        for(int i=0;i<clips.size();i++){
+            Timeline.Clip c=clips.get(i);
+            if(!c.mute || !matchesExtraction(s,c,t.offsets[i]))continue;
+            boolean retained=false;
+            for(Sound other:draft.sounds){
+                if(other.extracted && matchesExtraction(other,c,t.offsets[i])){retained=true;break;}
+            }
+            if(retained)continue;
+            clips.set(i,c.with(c.speed,c.rotation,false,c.fill,c.fadeIn,c.fadeOut));
+            restored=true;
+        }
+        if(restored){
+            change(new Timeline(clips),strip.getProgress());
             toast("Original clip audio restored.");
         }
+    }
+    // Both the source position and the project interval must match after splitting.
+    static boolean matchesExtraction(Sound s,Timeline.Clip c,int start){
+        return c.speed==1 && c.uri.equals(s.uri) && s.offset-c.from==s.at-start
+            && s.at<(long)start+c.length && start<(long)s.at+s.ms;
     }
     void soundPanel(int i){
         pause();
@@ -446,13 +469,13 @@ public class Editor extends Activity {
             button(ends,"Go to end",false,()->{seek(s.at+playable-1);d.dismiss();});
         }
         if(draft.sounds.size()<4)button(page,"Duplicate at playhead",false,()->{
-            if(at>=duration){toast("Move the playhead before the project end.");return;}
+
             try{
-                Sound copy=new Sound(s.json());copy.extracted=false;copy.at=at;copy.ms=Math.min(copy.ms,duration-at);
+                Sound copy=new Sound(s.json());copy.extracted=false;copy.at=at;copy.ms=Math.min(copy.ms,Integer.MAX_VALUE-1-at);
                 copy.fitFades();draft.sounds.add(copy);d.dismiss();
             }catch(org.json.JSONException ex){toast("Could not duplicate audio.");}
         });
-        button(page,"Move start to playhead",false,()->{s.at=Math.min(at,duration-1);d.dismiss();});
+        button(page,"Move start to playhead",false,()->{s.at=Math.min(at,Integer.MAX_VALUE-1-s.ms);d.dismiss();});
         button(page,"Remove track",false,()->{removeTrack(s);d.dismiss();});
         d.setOnDismissListener(dialog->{s.fitFades();if(auditionEnd<0)s.release();if(stage!=null)update();});d.show();
     }
@@ -540,6 +563,7 @@ public class Editor extends Activity {
         });
         box.show();
     }
+    boolean resizing;
     void persist(){
         if(draft==null || stage==null || restoring || isDestroyed())return;
         draft.updated=System.currentTimeMillis();
@@ -552,6 +576,9 @@ public class Editor extends Activity {
                 Layer l=stage.layers[i];
                 if(loading.contains(i) || (l==null && Layer.picture(i) && !draft.content(i).isEmpty()))continue;
                 draft.layers[i]=l==null?null:l.data();
+            }
+            if(draft.span(null)!=duration&&player!=null&&!seeking&&!resizing){
+                resizing=true;try{rebuild(draft.cursor);}finally{resizing=false;}return;
             }
             String encoded=draft.encode();
             if(journal.record(encoded)){
@@ -577,6 +604,9 @@ public class Editor extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==FontLibrary.PICK){
+            fonts.result(result==RESULT_OK && data!=null?data.getData():null);return;
+        }
         if(result!=RESULT_OK || data==null)return;
         importMedia(code,data);
     }
@@ -627,10 +657,12 @@ public class Editor extends Activity {
                         replace(relink,fresh);audit(draft);
                     }else if(code==PIP){
                         draft.pip=uri.toString();
-                        setupPip(new Layer(candidate.width,candidate.height));
+                        Layer overlay=new Layer(candidate.width,candidate.height);
+                        if(candidate.timeline.total>duration)overlay.end=candidate.timeline.total;
+                        setupPip(overlay);
                         update();
                     }else{
-                        try{change(draft.timeline.append(batch),duration);}
+                        try{change(draft.timeline.append(batch),draft.timeline.total);}
                         catch(IllegalArgumentException e){toast(e.getMessage());}
                     }
                 });
@@ -648,15 +680,16 @@ public class Editor extends Activity {
     void rebuild(int cursor){
         pause();
         Timeline t=draft.timeline=history.current;
-        duration=t.total;
+        duration=restoring?draft.span(null):draft.span(stage.layers);
         int pos=Math.max(0,Math.min(duration-1,cursor));
-        int index=t.index(pos);
+        int index=pos>=t.total?t.clips.size():t.index(pos);
         ArrayList<MediaSource> playlist=new ArrayList<>();
         DefaultMediaSourceFactory factory=new DefaultMediaSourceFactory(this);
         for(Timeline.Clip clip:t.clips)playlist.add(clip.photo()||clip.fast()?
             new SilenceMediaSource.Factory().setDurationUs(clip.length*1000L).createMediaSource():
             factory.createMediaSource(Render.item(clip)));
-        player.setMediaSources(playlist,index,t.clips.get(index).fast()?pos-t.offsets[index]:t.clips.get(index).source(pos-t.offsets[index])-t.clips.get(index).from);
+        if(duration>t.total)playlist.add(new SilenceMediaSource.Factory().setDurationUs((duration-t.total)*1000L).createMediaSource());
+        player.setMediaSources(playlist,index,pos>=t.total?pos-t.total:t.clips.get(index).fast()?pos-t.offsets[index]:t.clips.get(index).source(pos-t.offsets[index])-t.clips.get(index).from);
         player.prepare();
         strip.timeline=t;
         strip.setMax(duration);
@@ -681,6 +714,7 @@ public class Editor extends Activity {
         pause();
         int p=strip.getProgress();
         Timeline t=draft.timeline;
+        if(p>=t.total&&duration>t.total){toast("Select a main clip first.");return;}
         int i=t.index(p);
         try{
             switch(action){
@@ -749,7 +783,7 @@ public class Editor extends Activity {
             double pixels=(double)d.width*d.height*scale*scale;
             rate=Math.max(2,pixels*(d.fps>0?d.fps:30)/8000000);
         }
-        return (rate+.16)*d.timeline.total/8000;
+        return (rate+.16)*d.span(null)/8000;
     }
     void chooseQuality(){
         pause();
@@ -845,8 +879,14 @@ public class Editor extends Activity {
         label(content,"Video overlay is experimental. It loops silently from the start of the project.",13,56);
         d.show();
     }
+    static boolean startsOnVideo(Draft d){
+        if(d.cursor>=d.timeline.total && d.span(null)>d.timeline.total)return false;
+        Timeline.Clip c=d.timeline.clips.get(d.timeline.index(d.cursor));
+        return !c.photo() && !c.fast();
+    }
     void open(Draft d){open(d,new Journal());}
     void open(Draft d,Journal session){
+        long opened=Diagnostics.now();
         journal=session;
         if(d.sourceWidth==0){d.sourceWidth=d.width;d.sourceHeight=d.height;}
         if(!autoOpening)prefs().edit().putString("active",d.id).apply();
@@ -866,6 +906,7 @@ public class Editor extends Activity {
         strip.layers=stage.layers;
         clockSecond=-1;studio=new Studio(this);studio.gestures();stage.guides=enabled("Alignment guides");theme();
         root.addView(studio,MATCH_PARENT,MATCH_PARENT);
+        Diagnostics.draw(studio,"Editor open to draw",opened);
         strip.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar b){pause();seeking=true;}
             public void onStopTrackingTouch(SeekBar b){seeking=false;seek(b.getProgress());persist();}
@@ -879,7 +920,16 @@ public class Editor extends Activity {
         player=Tone.player(this,draft.originalFilter);
         player.setVolume(originalVolume/100f);
         player.setVideoTextureView(stage.texture);
+        ExoPlayer openedPlayer=player;
+        Timeline openingTimeline=d.timeline;
+        boolean measureVideo=startsOnVideo(d);
         player.addListener(new Player.Listener(){
+            boolean measured;
+            @Override public void onRenderedFirstFrame(){if(!measured){
+                    measured=true;
+                    if(measureVideo && player==openedPlayer && draft==d && d.timeline==openingTimeline)
+                        Diagnostics.end("Editor open to first video frame",opened);
+                }}
             @Override public void onVideoSizeChanged(VideoSize s){
                 if(s.width>0 && s.height>0 && s.pixelWidthHeightRatio>0 && stage!=null){stage.videoAspect=s.width*s.pixelWidthHeightRatio/s.height;stage.requestLayout();}
             }
@@ -898,7 +948,7 @@ public class Editor extends Activity {
             stage.layers[3]=Stickers.make(d.sticker,768);
             stage.layers[3].restore(d.layers[3]);
         }
-        for(int i:Layer.TEXT_SLOTS)if(!d.content(i).isEmpty())stage.layers[i]=Layer.styled(d.content(i),d.layers[i]);
+        for(int i:Layer.TEXT_SLOTS)if(!d.content(i).isEmpty())stage.layers[i]=Layer.styled(d.content(i),d.layers[i],fonts);
         for(int i:new int[]{0,4,6})if(!d.content(i).isEmpty())loadImage(Uri.parse(d.content(i)),true,i);
         if(!d.pip.isEmpty() && d.layers[2]!=null){
             Layer l=new Layer(d.layers[2].optInt("iw",640),d.layers[2].optInt("ih",360));
@@ -932,6 +982,18 @@ public class Editor extends Activity {
         }
         Timeline t=draft.timeline;
         int i=t.index(p);
+        boolean tail=duration>t.total&&p>=t.total;
+        // Clip tools use the playhead, so their highlight must follow it too.
+        if(strip.selectedClip>=0)strip.selectedClip=tail?-1:i;
+        stage.mainVisible(!tail);
+        if(tail){
+            stage.clip=null;stage.still.setTag(null);
+            player.setVolume(0);
+            if(player.getPlaybackParameters().speed!=1||player.getPlaybackParameters().pitch!=1)
+                player.setPlaybackParameters(androidx.media3.common.PlaybackParameters.DEFAULT);
+            strip.start=t.total;strip.end=duration;
+            stage.total=duration;stage.time(Math.min(duration-1,p));return;
+        }
         Timeline.Clip clip=t.clips.get(i);
         if(stage.clip!=clip){
             stage.clip=clip;stage.grade(clip.look);stage.requestLayout();
@@ -1009,7 +1071,8 @@ public class Editor extends Activity {
         Timeline t=draft.timeline;
         p=Math.min(duration,Math.max(0,p));
         int i=t.index(p);
-        player.seekTo(i,t.clips.get(i).fast()?p-t.offsets[i]:t.sourceTime(p)-t.clips.get(i).from);
+        if(p>=t.total&&duration>t.total)player.seekTo(t.clips.size(),p-t.total);
+        else player.seekTo(i,t.clips.get(i).fast()?p-t.offsets[i]:t.sourceTime(p)-t.clips.get(i).from);
         strip.setProgress(p);
         showTime(p);
         if(music!=null)music.seekTo(LayoutMath.musicTime(p,0,music.getDuration()));
@@ -1017,6 +1080,7 @@ public class Editor extends Activity {
     }
     int position(){
         Timeline t=draft.timeline;
+        if(player.getCurrentMediaItemIndex()>=t.clips.size())return (int)Math.min(duration,t.total+player.getCurrentPosition());
         int i=Math.max(0,Math.min(t.clips.size()-1,player.getCurrentMediaItemIndex()));
         int ms=(int)player.getCurrentPosition();
         return t.offsets[i]+(t.clips.get(i).fast()?ms:t.clips.get(i).local(ms));
@@ -1044,9 +1108,10 @@ public class Editor extends Activity {
         pip.setVolume(0);
         pip.setRepeatMode(Player.REPEAT_MODE_ONE);
         pip.setVideoTextureView(stage.inset);
+        ExoPlayer overlayPlayer=pip;
         pip.addListener(new Player.Listener(){
             @Override public void onPlayerError(PlaybackException e){
-                toast("Video overlay unavailable. Try a smaller video.");
+                if(pip==overlayPlayer)toast("Video overlay unavailable. Try a smaller video.");
             }
         });
         pip.setMediaItem(MediaItem.fromUri(Uri.parse(draft.pip)));
@@ -1054,7 +1119,7 @@ public class Editor extends Activity {
         pip.addListener(new Player.Listener(){
             boolean aligned;
             @Override public void onPlaybackStateChanged(int state){
-                if(!aligned && pip!=null && state==Player.STATE_READY){
+                if(!aligned && pip==overlayPlayer && state==Player.STATE_READY){
                     aligned=true;
                     pip.seekTo(LayoutMath.musicTime(strip.getProgress(),0,pip.getDuration()));
                 }
@@ -1064,6 +1129,7 @@ public class Editor extends Activity {
     void waveform(){
         if(wave!=null)wave.stopped=true;
         Wave next=wave=new Wave();
+        long decoding=Diagnostics.now();
         Uri uri=song;
         int span=duration;
         strip.wave=null;strip.invalidate();
@@ -1072,6 +1138,7 @@ public class Editor extends Activity {
             if(!next.stopped && next.decode(getApplicationContext(),uri,span))
                 main.post(()->{if(next==wave && strip!=null){
                     strip.wave=next;strip.invalidate();
+                    Diagnostics.end("Music waveform",decoding);
                 }});
         });
     }
@@ -1124,10 +1191,13 @@ public class Editor extends Activity {
         if(music!=null)music.release();
         music=null;
         song=null;
+        if(draft!=null)draft.musicSpan=0;
     }
     void closePlayers(){
         pause();
+        int savedMusic=draft==null?0:draft.musicSpan;
         removeMusic();
+        if(draft!=null)draft.musicSpan=savedMusic;
         if(draft!=null)for(Sound s:draft.sounds)s.release();
         loading.clear();imagePending=false;
         if(pip!=null){pip.release();pip=null;}
@@ -1207,14 +1277,27 @@ public class Editor extends Activity {
         return d;
     }
     void loadMusic(Uri uri){
+        int previous=draft.musicSpan;
+        boolean imported=!restoring;
         removeMusic();
+        if(!imported)draft.musicSpan=previous;
         song=uri;
         music=Tone.player(this,draft.musicFilter);
         music.setRepeatMode(Player.REPEAT_MODE_ONE);
         music.setVolume(musicVolume/100f);
+        ExoPlayer track=music;
         music.addListener(new Player.Listener(){
+            boolean measured;
+            @Override public void onPlaybackStateChanged(int state){
+                if(!measured&&imported&&track==music&&state==Player.STATE_READY&&track.getDuration()>0){
+                    measured=true;
+                    draft.musicSpan=(int)Math.min(Integer.MAX_VALUE-1L,track.getDuration());
+                    update();
+                }
+            }
             @Override public void onPlayerError(PlaybackException e){
-                music.stop();toast("Audio missing. Replace the music in Audio.");
+                if(track!=music)return;
+                track.stop();toast("Audio missing. Replace the music in Audio.");
             }
         });
         music.setMediaItem(MediaItem.fromUri(uri));
@@ -1245,7 +1328,7 @@ public class Editor extends Activity {
             label(content,"Background music loops from the project start.",13,40);
             if(draft.sounds.size()<4 && music!=null && music.getDuration()>0)
                 button(content,"Convert loop to editable track",false,()->{
-                    Sound s=new Sound(song.toString(),0,0,(int)Math.min(duration,music.getDuration()));
+                    Sound s=new Sound(song.toString(),0,0,(int)Math.min(Integer.MAX_VALUE-1L,music.getDuration()));
                     s.sourceMs=(int)Math.min(Integer.MAX_VALUE,music.getDuration());s.filter=draft.musicFilter;s.volume=musicVolume;
                     draft.sounds.add(s);removeMusic();d.dismiss();update();
                 });
@@ -1266,7 +1349,7 @@ public class Editor extends Activity {
     }
 
     void loadImage(Uri uri,boolean restore,int slot){
-        loading.add(slot);
+        if(!loading.add(slot)){toast("Wait for this overlay to finish loading.");return;}
         imagePending=true;
         Stage target=stage;
         save.setEnabled(false);
@@ -1281,7 +1364,7 @@ public class Editor extends Activity {
                         decoder.setTargetSize(Math.max(1,Math.round(w*factor)),Math.max(1,Math.round(h*factor)));
                     });
                 main.post(()->{
-                    if(stage!=target || busy!=null)return;
+                    if(stage!=target || isDestroyed())return;
                     loading.remove(slot);imagePending=!loading.isEmpty();
                     save.setEnabled(!imagePending);
                     draft.content(slot,uri.toString());
@@ -1361,12 +1444,16 @@ public class Editor extends Activity {
         startExport(photo);
     }
     void startExport(boolean photo){
+        exportStarted=Diagnostics.now();
         LinearLayout content=column();
         busy=panel(photo?"Save thumbnail":"Export MP4",content,false);
         jobStatus=label(content,"Preparing…",16,46);
         jobProgress=progressBar(content);
         cancelExport=button(content,"Cancel export",false,()->{
-            if(transformer!=null)transformer.cancel();
+            Transformer active=transformer;
+            if(active==null)return;
+            transformer=null;
+            active.cancel();
             finishJob("Export cancelled.");
         });
         if(photo)cancelExport.setVisibility(View.GONE);
@@ -1386,14 +1473,17 @@ public class Editor extends Activity {
             Transformer.Builder writer=new Transformer.Builder(this);
             if(draft.bitrate>0)writer.setEncoderFactory(new DefaultEncoderFactory.Builder(this)
                 .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(draft.bitrate*1000000).build()).build());
+            File jobFile=temp;
             transformer=writer
                 .setAudioMimeType(MimeTypes.AUDIO_AAC).setVideoMimeType(MimeTypes.VIDEO_H264)
                 .addListener(new Transformer.Listener(){
                     @Override public void onCompleted(Composition c,ExportResult result){
+                        if(transformer==null || temp!=jobFile || isDestroyed())return;
                         transformer=null;
                         publish(false);
                     }
                     @Override public void onError(Composition c,ExportResult result,ExportException e){
+                        if(transformer==null || temp!=jobFile || isDestroyed())return;
                         android.util.Log.e("Dahlia","Export",e);
                         finishJob("Export failed • "+e.getErrorCodeName());
                     }
@@ -1428,7 +1518,7 @@ public class Editor extends Activity {
             try{
                 if(photo)Render.cover(this,current,p,layers,file);
                 Render.publish(this,file,photo);
-                main.post(()->finishJob(photo?"Saved to Pictures / Dahlia":"Saved to Movies / Dahlia"));
+                main.post(()->{Diagnostics.end(photo?"Save thumbnail":"Export and save video",exportStarted);finishJob(photo?"Saved to Pictures / Dahlia":"Saved to Movies / Dahlia");});
             } catch(Exception e){
                 android.util.Log.e("Dahlia","Save",e);
                 main.post(()->finishJob("Could not save. Check storage and source."));
@@ -1460,13 +1550,18 @@ public class Editor extends Activity {
     @Override public void onBackPressed(){
         if(player==null)super.onBackPressed();else if(studio.composer!=null)studio.finishText(false);else if(studio.expanded)studio.toggleFull();else if(busy==null)leave();
     }
-    @Override protected void onPause(){if(shelf!=null)shelf.stopPlayer();pause();persist();super.onPause();}
+    Benchmark benchmark;
+    @Override protected void onPause(){if(benchmark!=null)benchmark.cancel();if(shelf!=null)shelf.stopPlayer();pause();persist();super.onPause();}
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
         if(draft!=null)state.putString("draft",draft.id);
     }
     @Override protected void onDestroy(){
-        if(transformer!=null){transformer.cancel();transformer=null;if(temp!=null)temp.delete();}
+        if(transformer!=null){
+            Transformer active=transformer;transformer=null;
+            active.cancel();
+            if(temp!=null)temp.delete();
+        }
         if(busy!=null)busy.dismiss();
         if(shelf!=null)shelf.page.d.dismiss();
         closePlayers();

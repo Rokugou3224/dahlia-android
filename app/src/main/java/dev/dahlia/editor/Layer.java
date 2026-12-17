@@ -11,11 +11,11 @@ final class Layer {
     float x=.5f,y=.5f,size=.4f,alpha=1;
     final int iw,ih;
     float angle;
-    static final String[] FONTS={"sans-serif","serif","monospace","cursive","sans-serif-condensed","sans-serif-rounded","sans-serif-light","sans-serif-black","nunito"};
+    static final String[] FONTS={"sans-serif","serif","monospace","cursive","sans-serif-condensed","sans-serif-rounded","sans-serif-light","sans-serif-black","nunito","sans-serif-thin","sans-serif-medium","serif-monospace","casual","nunito"};
     static Typeface nunito;
     static Typeface face(int index,boolean italic){
         int style=(index>=6?Typeface.NORMAL:Typeface.BOLD)|(italic?Typeface.ITALIC:0);
-        if(index==8 && nunito!=null)return Typeface.create(nunito,850,italic);
+        if((index==8 || index==13) && nunito!=null)return Typeface.create(nunito,index==8?850:400,italic);
         return Typeface.create(FONTS[index],style);
     }
     int tracking,leading,fadeIn,fadeOut,stroke=10,edge=Color.BLACK;
@@ -29,6 +29,7 @@ final class Layer {
         return alpha*Math.min(1,Math.min(in,out));
     }
     boolean italic,backplate,locked,hidden;
+    String custom="";
     int font,ink=Color.WHITE;
     boolean outline,shadow=true;
     // Preserve legacy layer IDs so existing drafts keep their stacking order.
@@ -42,7 +43,7 @@ final class Layer {
     boolean visible(int ms){return !hidden && start<=ms && ms<end;}
     org.json.JSONObject data() throws org.json.JSONException {
         return new org.json.JSONObject().put("x",x).put("y",y).put("size",size).put("alpha",alpha)
-            .put("hidden",hidden).put("locked",locked).put("italic",italic).put("backplate",backplate).put("angle",angle).put("font",font).put("ink",ink).put("outline",outline).put("shadow",shadow)
+            .put("hidden",hidden).put("locked",locked).put("italic",italic).put("backplate",backplate).put("angle",angle).put("font",font).put("typeface",custom.isEmpty()?null:custom).put("ink",ink).put("outline",outline).put("shadow",shadow)
             .put("tracking",tracking).put("leading",leading).put("glow",glow)
             .put("fadeIn",fadeIn).put("fadeOut",fadeOut).put("stroke",stroke).put("edge",edge)
             .put("start",start).put("end",end).put("iw",iw).put("ih",ih);
@@ -54,6 +55,8 @@ final class Layer {
         edge=j.optInt("edge",Color.BLACK);stroke=j.optInt("stroke",10);
         angle=(float)j.optDouble("angle",0);font=j.optInt("font");ink=j.optInt("ink",Color.WHITE);
         hidden=j.optBoolean("hidden");locked=j.optBoolean("locked");italic=j.optBoolean("italic");backplate=j.optBoolean("backplate");
+        String id=j.optString("typeface","");
+        custom=FontLibrary.valid(id)?id:"";
         if(font<0 || font>=FONTS.length)font=0;
         outline=j.optBoolean("outline");shadow=j.optBoolean("shadow",true);
         x=(float)j.optDouble("x",x);y=(float)j.optDouble("y",y);
@@ -63,9 +66,14 @@ final class Layer {
 
     static Layer title(String text){return styled(text,null);}
     static Layer styled(String text,org.json.JSONObject style){
+        return styled(text,style,null);
+    }
+    static Layer styled(String text,org.json.JSONObject style,FontLibrary library){
         Layer options=new Layer(1,1);options.restore(style);
         Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setTypeface(face(options.font,options.italic));
+        Typeface imported=library==null?null:library.get(options.custom);
+        paint.setTypeface(imported==null?face(options.font,options.italic):
+            options.italic?Typeface.create(imported,imported.getWeight(),true):imported);
         paint.setLetterSpacing(options.tracking/100f);
         paint.setTextSize(112);
         String[] lines=text.split("\n");

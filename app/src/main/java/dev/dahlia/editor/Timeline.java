@@ -50,9 +50,11 @@ final class Timeline {
             this.followPitch=followPitch;
             shiftX=LayoutMath.clamp(x,-.9f,.9f);shiftY=LayoutMath.clamp(y,-.9f,.9f);
             this.mime=mime;this.speed=speed;this.rotation=rotation;this.mute=mute;this.fill=fill;
-            this.fadeIn=fadeIn;this.fadeOut=fadeOut;
+            if(!Float.isFinite(speed)||speed<=0)throw new IllegalArgumentException("Invalid clip speed");
             if(uri.isEmpty() || from<0 || to<=from) throw new IllegalArgumentException("Empty clip");
             this.uri=uri; this.from=from; this.to=to; this.length=Math.max(1,Math.round((to-from)/speed));
+            this.fadeIn=Math.max(0,Math.min(length,fadeIn));
+            this.fadeOut=Math.max(0,Math.min(length,fadeOut));
         }
     }
     final List<Clip> clips;

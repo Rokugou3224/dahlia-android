@@ -37,6 +37,15 @@ final class Feedback {
         });
         return input;
     }
+    void showReport(String report){
+        page.page("Review benchmark",page::main);
+        page.note("Send this report and app version to Roku’s Greenhouse inbox as a suggestion. Remove device details below if you prefer. Cloudflare uses your IP address to limit spam.");
+        title=field("Title","",120,1);title.setText("Dahlia Bloom benchmark");
+        body=field("Report","",3000,10);body.setText(report);
+        device=new CheckBox(e);
+        status=page.label(page.content,"",14,e.palette.accent,700);
+        send=e.button(page.content,"Send benchmark",true,this::submit);
+    }
     void show(){
         page.page(bug?"Report a bug":"Suggest a feature",page::main);
         page.note(bug?"What went wrong while editing?":"What would you like to make with Dahlia?");
