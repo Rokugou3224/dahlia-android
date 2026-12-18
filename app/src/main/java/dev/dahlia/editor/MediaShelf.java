@@ -31,6 +31,7 @@ final class MediaShelf extends BaseAdapter {
     final ExecutorService pool=Executors.newFixedThreadPool(2);
     final LruCache<Uri,Bitmap> cache=new LruCache<>(36);
     final GridView grid;
+    View shimmer;
     TextView albumButton,sortButton,status,access,add,play;
     LinearLayout tabs,tray;
     HorizontalScrollView rail;
@@ -68,6 +69,7 @@ final class MediaShelf extends BaseAdapter {
             menu.show();
         });
         status=e.label(root,"Loading…",13,28);
+        shimmer=UiMotion.shimmer(e);root.addView(shimmer,-1,e.dp(4));
         grid.setNumColumns(audio?1:GridView.AUTO_FIT);grid.setColumnWidth(e.dp(101));
         grid.setHorizontalSpacing(e.dp(3));grid.setVerticalSpacing(e.dp(4));
         grid.setPadding(e.dp(8),0,e.dp(8),0);grid.setAdapter(this);
@@ -166,6 +168,7 @@ final class MediaShelf extends BaseAdapter {
     }
     void load(){
         int id=++generation;
+        if(shimmer!=null && UiMotion.active(e)==UiMotion.FULL)shimmer.setVisibility(View.VISIBLE);
         boolean full=true,any=false;
         for(String perm:permissions()){
             if(e.checkSelfPermission(perm)==0)any=true;
@@ -185,6 +188,7 @@ final class MediaShelf extends BaseAdapter {
             if(result.isEmpty())recent(result);
             e.main.post(()->{
                 if(id!=generation||!page.d.isShowing())return;
+                if(shimmer!=null)shimmer.setVisibility(View.GONE);
                 all.clear();all.addAll(result);refresh();
                 Diagnostics.draw(page.content,audio?"Audio browser":"Media browser",loading);
             });

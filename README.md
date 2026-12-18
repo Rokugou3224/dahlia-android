@@ -1,4 +1,12 @@
-# Dahlia 26.0.15.2 — Community and typography
+# Dahlia 26.0.16.0 — Color and motion
+
+Tap Done in the clip header to save pending edits. Back cancels. In Adjust, RGB opens three independent sliders. Existing channel values remain compatible.
+
+Settings → Appearance → Animations offers Full, Reduced and Off. Full blooms for 850 ms at a fresh home launch. Tap Replay animation to preview. Opening animation is shared with Editing preferences. Android animation settings take precedence. Media loading shows a shimmer, MP4 export spins a flower, and projects, settings and sheets transition into view. These interface settings do not change rendered clips.
+
+Opening animation in Editing preferences controls the flower on fresh launch. Select a main clip and tap Entrance to choose a movement, set its duration and replay the motion. Apply stores it in the draft. Adjust offers 15 color controls including two tone hue sliders. All clips copies the current panel only. Clip → Curve divides the video into editable speed sections using three or five control points.
+
+## 26.0.15.2 — Community and typography
 
 In Text → Fonts, tap Import to preview and apply a .ttf or .otf file up to 12 MiB. Tap Done to save the title. The file is copied into app storage and stays on this device. Removing a font under Settings → Imported fonts hides it from the picker and keeps the copy if a project, undo history or backup still uses it. Keep the original font file before uninstalling or clearing app data.
 

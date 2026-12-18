@@ -15,7 +15,7 @@ final class Timeline {
             return new Clip(uri,from,to,mime,rate,angle,silent,crop,in,out,shiftX,shiftY,followPitch,look);
         }
         Clip region(int a,int b){
-            return new Clip(uri,a,b,mime,speed,rotation,mute,fill,a==from?fadeIn:0,b==to?fadeOut:0,shiftX,shiftY,followPitch,look);
+            return new Clip(uri,a,b,mime,speed,rotation,mute,fill,a==from?fadeIn:0,b==to?fadeOut:0,shiftX,shiftY,followPitch,a==from?look:look.motion(0,500));
         }
         int source(int local){return (int)Math.min(to,(long)from+Math.round(local*speed));}
         int local(int source){return Math.min(length,Math.round(source/speed));}

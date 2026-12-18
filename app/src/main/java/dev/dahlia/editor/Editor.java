@@ -77,11 +77,13 @@ public class Editor extends Activity {
         Diagnostics.start(root,created);
         home();
         String pending=state!=null?state.getString("draft"):enabled("Resume after interruption")?prefs().getString("active",null):null;
-        if(pending==null && state==null && enabled("Opening animation") && android.animation.ValueAnimator.areAnimatorsEnabled()){
-            library.setAlpha(0f);
-            library.setTranslationY(dp(10));
-            library.animate().translationY(0).alpha(1).setDuration(240)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        launchPending=pending==null && state==null && enabled("Opening animation") && UiMotion.active(this)!=0;
+        if(launchPending && Build.VERSION.SDK_INT>=31){
+            getSplashScreen().setOnExitAnimationListener(splash->{
+                splash.remove();
+                splashGone=true;
+                root.postOnAnimation(this::startIntro);
+            });
         }
         if(pending!=null){
             String id=pending;
@@ -172,9 +174,24 @@ public class Editor extends Activity {
         }
         root.requestApplyInsets();
     }
+    boolean launchPending,splashGone;
+    void startIntro(){
+        if(!launchPending||!hasWindowFocus()||isFinishing()||isDestroyed())return;
+        launchPending=false;
+        if(draft==null)UiMotion.play(this,findViewById(android.R.id.content));
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN)launchPending=false;
+        return super.dispatchTouchEvent(event);
+    }
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
-        if(focus&&root!=null)navigation();
+        if(focus&&root!=null){
+            navigation();
+            // Warm activity launches can have no system splash to remove.
+            if(launchPending)root.postOnAnimationDelayed(this::startIntro,
+                Build.VERSION.SDK_INT>=31&&!splashGone?300:0);
+        }
     }
     final BroadcastReceiver clockChange=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){refreshSchedule();}
@@ -906,6 +923,7 @@ public class Editor extends Activity {
         strip.layers=stage.layers;
         clockSecond=-1;studio=new Studio(this);studio.gestures();stage.guides=enabled("Alignment guides");theme();
         root.addView(studio,MATCH_PARENT,MATCH_PARENT);
+        UiMotion.enter(this,studio,250,10);
         Diagnostics.draw(studio,"Editor open to draw",opened);
         strip.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar b){pause();seeking=true;}
@@ -995,13 +1013,15 @@ public class Editor extends Activity {
             stage.total=duration;stage.time(Math.min(duration-1,p));return;
         }
         Timeline.Clip clip=t.clips.get(i);
-        if(stage.clip!=clip){
+        boolean newClip=stage.clip!=clip;
+        if(newClip){
             stage.clip=clip;stage.grade(clip.look);stage.requestLayout();
             androidx.media3.common.PlaybackParameters current=player.getPlaybackParameters();
             float rate=clip.fast()?1:clip.speed,pitch=clip.fast()?1:clip.pitch();
             if(current.speed!=rate||current.pitch!=pitch)
                 player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(rate,pitch));
         }
+        if(newClip || clip.look.entrance!=0)stage.entrance(clip.look,p-t.offsets[i],clip.length);
         float opacity=clip.opacity(p-t.offsets[i]);
         stage.texture.setAlpha(opacity);stage.still.setAlpha(opacity);
         float volume=solo!=null || clip.mute || clip.fast()?0:opacity*originalVolume/100f;
@@ -1251,6 +1271,7 @@ public class Editor extends Activity {
         heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         heading.setPadding(dp(12),0,0,0);
         TextView done=button(bar,"Done",true,d::dismiss);
+        done.setId(android.R.id.button1);
         LinearLayout.LayoutParams dpDone=(LinearLayout.LayoutParams)done.getLayoutParams();
         dpDone.weight=0;dpDone.width=dp(80);
         if(!canClose)done.setVisibility(View.GONE);
@@ -1262,7 +1283,9 @@ public class Editor extends Activity {
         win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         win.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         win.setDimAmount(.32f);
+        win.setWindowAnimations(0);
         d.setOnShowListener(dialog->{
+            UiMotion.enter(this,sheet,180,32);
             int height=root.getHeight()-safe.top-safe.bottom;
             int width=Math.min(dp(512),root.getWidth()-safe.left-safe.right-dp(16));
             if(width>0 && height>0){
@@ -1448,6 +1471,7 @@ public class Editor extends Activity {
         LinearLayout content=column();
         busy=panel(photo?"Save thumbnail":"Export MP4",content,false);
         jobStatus=label(content,"Preparing…",16,46);
+        if(!photo)UiMotion.export(this,content);
         jobProgress=progressBar(content);
         cancelExport=button(content,"Cancel export",false,()->{
             Transformer active=transformer;

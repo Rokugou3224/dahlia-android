@@ -109,11 +109,15 @@ final class Render {
                 float[] rgb=c.look.rgb();
                 perClip.add((RgbMatrix)(us,hdr)->rgb);
             }
-            if(c.look.zoom!=1||c.shiftX!=0||c.shiftY!=0){
+            if(c.look.entrance!=0 || c.look.zoom!=1||c.shiftX!=0||c.shiftY!=0){
                 Matrix offset=new Matrix();
                 // Media3 uses normalized coordinates with positive Y pointing up.
-                offset.setScale(c.look.zoom,c.look.zoom);offset.postTranslate(2*c.shiftX,-2*c.shiftY);
-                perClip.add((MatrixTransformation)us->offset);
+                perClip.add((MatrixTransformation)us->{
+                    float r=c.look.remaining(us/1000,c.length),z=c.look.scale(r);
+                    offset.setScale(z,z);
+                    offset.postTranslate(2*c.look.x(c.shiftX,r),-2*c.look.y(c.shiftY,r));
+                    return offset;
+                });
             }
             EditedMediaItem.Builder builderItem=new EditedMediaItem.Builder(item(c));
             if(c.photo())builderItem.setFrameRate(d.fps==0?30:d.fps);
@@ -211,7 +215,9 @@ final class Render {
             float sx=w/(float)(swap?b.getHeight():b.getWidth()),sy=h/(float)(swap?b.getWidth():b.getHeight());
             float zoom=clip.fill?Math.max(sx,sy):Math.min(sx,sy);
             m.postTranslate(-b.getWidth()/2f,-b.getHeight()/2f);
-            m.postRotate(clip.rotation);m.postScale(zoom*clip.look.zoom,zoom*clip.look.zoom);m.postTranslate(w*(.5f+clip.shiftX),h*(.5f+clip.shiftY));
+            float phase=clip.look.remaining(ms-t.offsets[index],clip.length),z=zoom*clip.look.scale(phase);
+            m.postRotate(clip.rotation);m.postScale(z,z);
+            m.postTranslate(w*(.5f+clip.look.x(clip.shiftX,phase)),h*(.5f+clip.look.y(clip.shiftY,phase)));
             Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
             if(clip.look.graded())p.setColorFilter(new ColorMatrixColorFilter(clip.look.matrix()));
             p.setAlpha(Math.round(255*clip.opacity(ms-t.offsets[index])));

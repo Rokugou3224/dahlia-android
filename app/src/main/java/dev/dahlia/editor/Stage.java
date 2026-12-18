@@ -44,7 +44,16 @@ final class Stage extends FrameLayout {
         Paint paint=new Paint();paint.setColorFilter(new ColorMatrixColorFilter(look.matrix()));
         frameBox.setLayerType(View.LAYER_TYPE_HARDWARE,paint);
     }
-    void offset(float x,float y,int w,int h){transform(x,y,clip.look.zoom,w,h);}
+    private float remaining;
+    void entrance(Look look,long time,int length){
+        if(clip==null)return;
+        remaining=look.remaining(time,length);
+        transform(look.x(clip.shiftX,remaining),look.y(clip.shiftY,remaining),look.scale(remaining),canvas.getWidth(),canvas.getHeight());
+    }
+    void offset(float x,float y,int w,int h){
+        Look l=clip.look;
+        transform(l.x(x,remaining),l.y(y,remaining),l.scale(remaining),w,h);
+    }
     void transform(float x,float y,float z,int w,int h){
         frameBox.setScaleX(z);frameBox.setScaleY(z);
         frameBox.setTranslationX(x*w);frameBox.setTranslationY(y*h);

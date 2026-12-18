@@ -53,7 +53,7 @@ final class Home extends LinearLayout {
         version=readVersion();
         setOrientation(VERTICAL);
         LinearLayout brand=line();
-        brand.addView(new Bloom(e,true),dp(40),dp(40));
+        Bloom flower=new Bloom(e,true);brand.addView(flower,dp(40),dp(40));
         TextView word=text("Dahlia",30,e.palette.accent);
         word.setSingleLine();word.setAutoSizeTextTypeUniformWithConfiguration(14,30,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         word.setPadding(dp(9),0,0,0);

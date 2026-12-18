@@ -159,12 +159,17 @@ final class Studio extends ViewGroup {
         addView(dock);
     }
     final LinearLayout buttons;
+    void gradingKeys(){
+        addKey(buttons,"Adjust","M3 6H7M11 6H21M3 12H13M17 12H21M3 18H7M11 18H21M9 4V8M15 10V14M9 16V20",()->Adjust.open(e,false));
+        addKey(buttons,"Entrance","M4 4H20V20H4Z M12 17V7M7 12L12 7L17 12",()->Adjust.open(e,true));
+    }
     void standard(){
         buttons.removeAllViews();dock.scrollTo(0,0);
         addKey(buttons,"Edit",CUT,e::clipsPanel);
         addKey(buttons,"Split",SPLIT,()->e.edit("Split"));
         addKey(buttons,"Audio",AUDIO,e::audioPanel);
         addKey(buttons,"Text",TYPE,e::textMenu);
+        gradingKeys();
         addKey(buttons,"Overlay",STACK,e::layersPanel);
         addKey(buttons,"Stickers",STICK,()->e.editLayer(3));
         addKey(buttons,"Add clip",ADD,()->e.pick(Editor.ADD));
@@ -175,7 +180,8 @@ final class Studio extends ViewGroup {
     void clipTools(){
         buttons.removeAllViews();dock.scrollTo(0,0);
         addKey(buttons,"Back",BACK,this::standard);
-        addKey(buttons,"Adjust",FULL,()->e.settingsForClip(e.draft.timeline.index(e.strip.getProgress()),e.draft.timeline.clips.get(e.draft.timeline.index(e.strip.getProgress()))));
+        gradingKeys();
+        addKey(buttons,"Clip",FULL,()->e.settingsForClip(e.draft.timeline.index(e.strip.getProgress()),e.draft.timeline.clips.get(e.draft.timeline.index(e.strip.getProgress()))));
         addKey(buttons,"Trim",CUT,e::clipsPanel);
         addKey(buttons,"Select",STACK,()->QuickEdits.show(e,false));
         addKey(buttons,"Copy style",COVER,()->QuickEdits.show(e,true));

@@ -91,7 +91,23 @@ final class Bloom extends View {
         }
         c.restore();
     }
+    private float phase=1;
+    void bloom(float t){phase=t;invalidate();}
+    private float spread(float delay){
+        float u=Math.max(0,Math.min(1,(phase-delay)*2.6f));
+        return .08f+.92f*u*u*(3-2*u);
+    }
     @Override protected void onDraw(Canvas canvas){
+        if(phase<.65f){
+            canvas.save();canvas.translate(getWidth()/2f,getHeight()/2f);
+            float scale=Math.min(getWidth(),getHeight())/66f;
+            canvas.scale(scale,scale);
+            ring(canvas,10,32*spread(.23f),10,0,0xffad79f6,0xff8350cb);
+            ring(canvas,10,25*spread(.15f),8,18,0xffff8ac2,0xffdb53a3);
+            ring(canvas,8,17*spread(.07f),6.6f,0,0xffffd2de,0xffff91b8);
+            ring(canvas,6,10.3f*spread(0),4.7f,30,0xfffff1d7,0xffffb485);
+            ink.setColor(0xffffda84);canvas.drawCircle(0,0,4,ink);canvas.restore();return;
+        }
         if(cached!=null)canvas.drawBitmap(cached,0,0,null);
     }
 }

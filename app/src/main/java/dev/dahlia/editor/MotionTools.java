@@ -10,41 +10,7 @@ import java.util.*;
 
 final class MotionTools {
     static void grade(Editor e,int index,Timeline.Clip clip){
-        LinearLayout page=e.column();
-        Dialog box=e.panel("Adjust color",page);
-        int[] values=new int[Look.labels.length];
-        SeekBar[] bars=new SeekBar[values.length];
-        TextView[] labels=new TextView[values.length];
-        Runnable refresh=()->{
-            for(int i=0;i<values.length;i++){
-                values[i]=bars[i].getProgress()-(i==5?0:100);
-                labels[i].setText(Look.labels[i]+"   "+values[i]);
-            }
-            e.stage.grade(new Look(clip.look.zoom,values));
-        };
-        for(int i=0;i<values.length;i++){
-            labels[i]=e.label(page,Look.labels[i],14,26);
-            SeekBar bar=bars[i]=new SeekBar(e);
-            bar.setContentDescription(Look.labels[i]);bar.setMax(i==5?100:200);
-            bar.setProgress(clip.look.value(i)+(i==5?0:100));
-            e.listen(bar,v->refresh.run());page.addView(bar,-1,e.dp(42));
-        }
-        refresh.run();
-        e.button(page,"Reset color",false,()->{
-            for(int i=0;i<bars.length;i++)bars[i].setProgress(i==5?0:100);
-            refresh.run();
-        });
-        CheckBox all=QuickEdits.check(e,page,"Apply to all main clips",false);
-        box.setOnDismissListener(d->{if(e.stage!=null&&e.stage.clip!=null)e.stage.grade(e.stage.clip.look);});
-        e.button(page,"Apply color",true,()->{
-            List<Timeline.Clip> list=new ArrayList<>(e.draft.timeline.clips);
-            for(int i=0;i<list.size();i++)if(i==index||all.isChecked()){
-                Timeline.Clip c=list.get(i);list.set(i,c.styled(new Look(c.look.zoom,values)));
-            }
-            box.dismiss();
-            e.strip.timeline=e.history.current=e.draft.timeline=new Timeline(list);e.update();
-        });
-        box.show();
+        new Adjust(e,index,false).show();
     }
     static List<Timeline.Clip> ramp(Timeline.Clip c,float[] rates){
         int span=c.to-c.from;
@@ -53,8 +19,8 @@ final class MotionTools {
         if(n%2==0)n--;
         List<Timeline.Clip> pieces=new ArrayList<>();
         for(int k=0;k<n;k++){
-            float u=2f*k/(n-1);
-            int j=Math.min(1,(int)u);
+            float u=(rates.length-1f)*k/(n-1);
+            int j=Math.min(rates.length-2,(int)u);
             float rate=Math.round(100*(rates[j]+(rates[j+1]-rates[j])*(u-j)))/100f;
             int start=c.from+(int)((long)span*k/n),end=c.from+(int)((long)span*(k+1)/n);
             Timeline.Clip piece=c.region(start,end);
@@ -66,30 +32,59 @@ final class MotionTools {
     static void curve(Editor e,int index,Timeline.Clip c){
         LinearLayout page=e.column();Dialog box=e.panel("Speed curve",page);
         e.label(page,"Creates editable speed sections. Undo restores the original clip.",14,56);
-        String[] names={"Start","Middle","End"};
-        TextView[] titles=new TextView[3];SeekBar[] bars=new SeekBar[3];
-        float[] rates=new float[3];
+        String[] names=c.to-c.from>=1250?new String[]{"Start","25%","Middle","75%","End"}:new String[]{"Start","Middle","End"};
+        TextView[] titles=new TextView[names.length];SeekBar[] bars=new SeekBar[names.length];
+        float[] rates=new float[names.length];
+        android.view.View graph=new android.view.View(e){
+            final android.graphics.Paint pen=new android.graphics.Paint(1);
+            @Override protected void onDraw(android.graphics.Canvas canvas){
+                int gap=e.dp(12),w=getWidth()-gap*2,h=getHeight()-gap*2;
+                pen.setStrokeWidth(e.dp(2));pen.setColor(e.palette.muted);
+                float normal=gap+h*(1-18/98f);
+                canvas.drawLine(gap,normal,w+gap,normal,pen);
+                float x=0,y=0;
+                for(int i=0;i<rates.length;i++){
+                    float nextX=gap+w*i/(rates.length-1f);
+                    float nextY=gap+h*(1-ClipControls.step(rates[i])/98f);
+                    pen.setColor(e.palette.accent);
+                    if(i>0)canvas.drawLine(x,y,nextX,nextY,pen);
+                    canvas.drawCircle(nextX,nextY,e.dp(5),pen);
+                    x=nextX;y=nextY;
+                }
+            }
+        };
+        graph.setBackgroundColor(e.palette.card);page.addView(graph,-1,e.dp(98));
         TextView summary=e.label(page,"",14,48);
         List<Timeline.Clip> parts=new ArrayList<>();
         Runnable refresh=()->{
-            for(int i=0;i<3;i++){
+            for(int i=0;i<rates.length;i++){
                 rates[i]=ClipControls.rate(bars[i].getProgress());
                 titles[i].setText(names[i]+"   "+rates[i]+"×");
             }
-            parts.clear();
+            graph.invalidate();parts.clear();
             try{
                 parts.addAll(ramp(c,rates));Timeline t=new Timeline(parts);
                 summary.setText(parts.size()+" sections   ·   "+e.time(t.total));
             }catch(IllegalArgumentException ex){parts.clear();summary.setText(ex.getMessage());}
         };
-        for(int i=0;i<3;i++){
+        for(int i=0;i<rates.length;i++){
             titles[i]=e.label(page,names[i],15,30);
             SeekBar b=bars[i]=new SeekBar(e);b.setMax(98);b.setProgress(ClipControls.step(c.speed));b.setContentDescription(names[i]);
             page.addView(b,-1,e.dp(46));e.listen(b,v->refresh.run());
         }
-        LinearLayout row=e.row(page);
-        e.button(row,"Speed up",false,()->{bars[0].setProgress(18);bars[1].setProgress(38);bars[2].setProgress(58);refresh.run();});
-        e.button(row,"Slow middle",false,()->{bars[0].setProgress(18);bars[1].setProgress(8);bars[2].setProgress(18);refresh.run();});
+        String[] presets={"Speed up","Slow middle","Pulse","Reset"};
+        int[][] steps={{18,28,38,48,58},{18,13,8,13,18},{18,58,18,58,18},{18,18,18,18,18}};
+        for(int k=0;k<4;k+=2){
+            LinearLayout row=e.row(page);
+            for(int j=k;j<k+2;j++){
+                int preset=j;
+                e.button(row,presets[j],false,()->{
+                    for(int i=0;i<bars.length;i++)
+                        bars[i].setProgress(bars.length==3&&preset==2?(i==1?58:18):steps[preset][i*4/(bars.length-1)]);
+                    refresh.run();
+                });
+            }
+        }
         refresh.run();
         e.button(page,"Apply curve",true,()->{
             if(parts.isEmpty()){e.toast(summary.getText().toString());return;}

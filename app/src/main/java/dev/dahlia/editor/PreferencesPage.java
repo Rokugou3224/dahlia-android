@@ -49,6 +49,7 @@ final class PreferencesPage {
         label(bar,name,24,e.palette.text,850).setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
         content.setPadding(e.dp(19),e.dp(8),e.dp(19),e.dp(32));
         if(!d.isShowing())d.show();
+        UiMotion.enter(e,content,200,8);
     }
     TextView label(LinearLayout parent,String name,int size,int color,int weight){
         TextView v=new TextView(e);v.setText(name);v.setTextSize(size);v.setTextColor(color);

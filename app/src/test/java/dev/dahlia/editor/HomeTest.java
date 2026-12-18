@@ -79,6 +79,28 @@ public class HomeTest {
         finally{e.home();e.drafts().edit().clear().commit();}
     }
 
+    @Test @Config(sdk={29,33,34,35}) public void animations(){
+        Editor e=Robolectric.buildActivity(Editor.class).setup().get();
+        PreferencesPage page=new PreferencesPage(e);new Appearance(page).show();
+        ((View)find(page.frame,"Animations").getParent().getParent()).performClick();
+        find(page.frame,"Opening animation").performClick();
+        assertFalse(e.enabled("Opening animation"));
+        find(page.frame,"Reduced").performClick();assertEquals(1,UiMotion.mode(e));
+        find(page.frame,"Off").performClick();assertEquals(0,UiMotion.active(e));
+        find(page.frame,"Full").performClick();assertEquals(2,UiMotion.mode(e));
+        ViewGroup host=(ViewGroup)page.d.getWindow().getDecorView();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue(host.isAttachedToWindow());assertEquals(2,UiMotion.active(e));
+        int before=host.getChildCount();
+        find(page.frame,"Replay animation").performClick();
+        assertEquals(before+1,host.getChildCount());
+        UiMotion.Intro intro=(UiMotion.Intro)host.getChildAt(before);
+        assertEquals(850,intro.clock.getDuration());
+        intro.frame(.5f);assertEquals(1,intro.getAlpha(),0);
+        intro.frame(1);assertEquals(0,intro.getAlpha(),0);
+        intro.start();intro.clock.end();assertEquals(before,host.getChildCount());
+        page.d.dismiss();
+    }
     @Test public void settingsAndAppearance(){
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
         layout(e,320,640);assertNotNull(find(e.root,"Settings"));
@@ -200,5 +222,34 @@ public class HomeTest {
         find(p.frame,"Clear timings").performClick();
         assertFalse(Diagnostics.timings().contains("Media browser"));
         p.back.run();assertNotNull(find(p.frame,"Run benchmark"));p.d.dismiss();
+    }
+
+    @Test @Config(sdk={29,33,34,35}) public void doneAndRgb() throws Exception {
+        Editor e=Robolectric.buildActivity(Editor.class).setup().get();
+        Draft d=Benchmark.project();e.open(d);
+        e.settingsForClip(0,d.timeline.clips.get(0));
+        View sheet=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        assertNull(find(sheet,"Apply clip changes"));
+        find(sheet,"2.0×").performClick();
+        find(sheet,"Mute clip").performClick();
+        find(sheet,"Done").performClick();
+        assertEquals(2,d.timeline.clips.get(0).speed,0);
+        assertTrue(d.timeline.clips.get(0).mute);
+        Timeline old=d.timeline;
+        e.settingsForClip(0,old.clips.get(0));
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().findViewById(android.R.id.button1).performClick();
+        assertSame(old,d.timeline);
+        Adjust a=new Adjust(e,0,false);a.show();
+        assertEquals("RGB",a.choices[10].getText().toString());
+        a.choices[10].performClick();assertEquals(View.VISIBLE,a.rgb.getVisibility());
+        for(int k=0;k<3;k++){
+            android.os.Bundle args=new android.os.Bundle();
+            args.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,80+15*k);
+            a.channels[k].performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args);
+        }
+        a.select(0);a.select(10);a.apply();e.leave();
+        Timeline.Clip saved=Draft.read(d.id,e.drafts().getString(d.id,"")).timeline.clips.get(0);
+        assertTrue(saved.mute);assertEquals(2,saved.speed,0);
+        for(int k=0;k<3;k++)assertEquals(15*k-20,saved.look.value(10+k));
     }
 }
