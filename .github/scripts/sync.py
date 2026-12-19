@@ -65,6 +65,8 @@ import zipfile
 
 BUILD = 'app/build.gradle'
 BASE = 'v26.0.15.2'
+DOCS = {'LICENSE', 'Apache-2.0.txt', 'CONTRIBUTING.md', 'BRANDING.md', 'THIRD_PARTY_NOTICES.md'}
+LEGACY = '26.0.16.0'
 SAFE = r'(?:README\.md|app/build\.gradle|app/src/(?:(?:main|test)/java/dev/dahlia/editor/[A-Za-z0-9_]+\.java|main/(?:AndroidManifest\.xml|res/[a-z0-9-]+/[a-z0-9_]+\.(?:xml|png|webp|ttf|mp4|txt))))'
 SECRET = rb'-----BEGIN [A-Z ]*PRIVATE KEY|discord(?:app)?\.com/api/webhooks/\d+|gh[pousr]_[a-zA-Z0-9]{30}|github_pat_|AIza[\w-]{35}|AKIA[A-Z0-9]{16}|(?i:(?:password|api[_-]?key|token|secret)\s*[:=]\s*["\x27][^"\x27]{8,})'
 
@@ -87,11 +89,15 @@ def archive(version, blob):
             mode = i.external_attr >> 16
             check(name == i.orig_filename and name.lower() not in seen and
                   stat.S_IFMT(mode) in (0, stat.S_IFREG) and not mode & 0o7000 and
-                  (name in fixed or re.fullmatch(SAFE, name)), 'Unsafe or unexpected file')
+                  (name in fixed or name in DOCS or re.fullmatch(SAFE, name)), 'Unsafe or unexpected file')
             seen.add(name.lower())
             data = z.read(i)
             executable = bool(mode & 0o111)
             check(executable == (name == 'gradlew'), 'Unexpected file mode')
+            if name in DOCS:
+                check(data == subprocess.check_output(['git', 'show', 'HEAD:' + name]),
+                      'Review license or documentation changes in Git first')
+                continue
             if not re.fullmatch(SAFE, name):
                 check(data == subprocess.check_output(['git', 'show', BASE + ':' + name]), 'Review build tooling changes')
             elif name.endswith(('.png', '.ttf', '.webp', '.mp4')):
@@ -99,6 +105,9 @@ def archive(version, blob):
             else:
                 check(b'\0' not in data and not re.search(SECRET, data) and data.decode('utf8'), 'Review source or possible secret')
             result[name] = data
+    if key(version) > key(LEGACY):
+        check({n.lower() for n in DOCS} <= seen, 'Missing license or documentation')
+        check(b'GPL-3.0-only' in result.get('README.md', b''), 'Missing README license notice')
     check(fixed <= result.keys(), 'Review missing project files')
     check(build(result[BUILD])[0] == version, 'ZIP version mismatch')
     return result
@@ -128,6 +137,11 @@ def sync(pairs):
         if old is None:
             old = download(previous, pairs)
         new = download(version, pairs)
+        # The last pre-license archive lacks the notice added on main.
+        if previous == LEGACY:
+            readme = Path('README.md').read_bytes()
+            if readme.startswith(old['README.md'] + b'\n## License\n') and new['README.md'].endswith(readme[len(old['README.md']):]):
+                old['README.md'] = readme
         check(normalized(old[BUILD]) == normalized(new[BUILD]) and build(old[BUILD])[1] < build(new[BUILD])[1],
               'Review build script or version code')
         changed = []

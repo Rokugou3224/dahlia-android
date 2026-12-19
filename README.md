@@ -161,3 +161,11 @@ Robolectric runs on Android 13, 14 and 15 (API 33–35). Android 10 remains the 
 ## Before public release
 
 Test real clips and exports on the S23 FE, especially mixed portrait and landscape footage, silent clips, 1080p60 playback, overlay timing after cuts, long audio sync and export cancellation. Video overlay requires multiple hardware decoders and remains experimental. Codec capabilities vary. Test thermal behavior, memory, Android gesture and button navigation, and storage exhaustion. Review project recovery, accessibility, release signing, dependency notices and public branding before publishing.
+
+## License
+
+Dahlia Android is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). You may use, study, modify and redistribute it under those terms. Dahlia comes without warranty, including any implied warranty of merchantability or fitness for a particular purpose.
+
+If you distribute an APK, provide its complete corresponding source as required by GPLv3. For downloads, offer the matching source alongside the APK at no additional charge. Keep the license and copyright notices, and mark modified versions with the changes and dates. Editing a video with Dahlia does not by itself put that video under the GPL.
+
+See [third-party notices](THIRD_PARTY_NOTICES.md), [how to contribute](CONTRIBUTING.md) and [branding guidance](BRANDING.md).
