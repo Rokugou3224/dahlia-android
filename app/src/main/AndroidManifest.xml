@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<uses-permission android:name="android.permission.RECORD_AUDIO"/>
+<uses-feature android:name="android.hardware.microphone" android:required="false"/>
 <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
 <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
 <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
@@ -8,5 +10,41 @@
 <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
 <application android:enableOnBackInvokedCallback="false" android:label="Dahlia" android:roundIcon="@drawable/bloom" android:icon="@drawable/bloom" android:allowBackup="false" android:theme="@style/DahliaTheme">
 <activity android:windowSoftInputMode="adjustResize" android:name=".Editor" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize">
+</activity>
+<activity-alias android:name=".IconRoseLight" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_rose_light">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-</activity></application></manifest>
+</activity-alias>
+<activity-alias android:name=".IconRoseDark" android:targetActivity=".Editor" android:exported="true" android:enabled="true" android:icon="@drawable/icon_rose_dark">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconLavenderLight" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_lavender_light">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconLavenderDark" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_lavender_dark">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconMintLight" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_mint_light">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconMintDark" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_mint_dark">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconSkyLight" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_sky_light">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconSkyDark" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_sky_dark">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconPeachLight" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_peach_light">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconPeachDark" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_peach_dark">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconMoonlightLight" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_moonlight_light">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+<activity-alias android:name=".IconMoonlightDark" android:targetActivity=".Editor" android:exported="true" android:enabled="false" android:icon="@drawable/icon_moonlight_dark">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+</activity-alias>
+</application></manifest>

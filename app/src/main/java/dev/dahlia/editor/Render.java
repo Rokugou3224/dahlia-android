@@ -14,6 +14,28 @@ import java.nio.ByteBuffer;
 import java.util.*;
 
 final class Render {
+    // Share one transparent surface across bitmap layers to keep stacking order
+    // and cap memory use on high-resolution timelines.
+    static BitmapOverlay composite(Layer[] layers,int span){
+        return new BitmapOverlay(){
+            Bitmap surface;
+            Canvas canvas;
+            OverlaySettings placement;
+            @Override public void configure(androidx.media3.common.util.Size frame){
+                int w=frame.getWidth(),h=frame.getHeight();
+                float k=Math.min(1f,1920f/Math.max(w,h));
+                surface=Bitmap.createBitmap(Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k)),Bitmap.Config.ARGB_8888);
+                canvas=new Canvas(surface);
+                placement=new StaticOverlaySettings.Builder().setScale(w/(float)surface.getWidth(),h/(float)surface.getHeight()).build();
+            }
+            @Override public OverlaySettings getOverlaySettings(long us){return placement;}
+            @Override public Bitmap getBitmap(long us){
+                surface.eraseColor(Color.TRANSPARENT);
+                StackTools.draw(canvas,layers,surface.getWidth(),surface.getHeight(),(int)(us/1000),span,-1);
+                return surface;
+            }
+        };
+    }
     /** Media3 supplies decoded PCM before the sequence mixer. */
     static final class Gain extends BaseAudioProcessor {
         final float value;
@@ -75,24 +97,49 @@ final class Render {
         return new MediaItem.Builder().setUri(Uri.parse(c.uri)).setClippingConfiguration(trim).build();
     }
 
+    static float[] fadeMatrix(Timeline.Clip clip,int time){
+        float a=clip.opacity(time);
+        a*=a;
+        return new float[]{a,0,0,0,0,a,0,0,0,0,a,0,0,0,0,1};
+    }
+
+    // Keep the overlay sequence aligned without repeating footage or adding an audio gap.
+    static EditedMediaItem spacer(int ms,Draft d){
+        Timeline.Clip blank=new Timeline.Clip("android.resource://dev.dahlia.editor/raw/timeline_black",0,ms,"image/png");
+        return new EditedMediaItem.Builder(item(blank)).setRemoveAudio(true).setFrameRate(d.fps==0?30:d.fps).build();
+    }
     static Composition project(Draft d,Layer[] layers,Uri song,int original,int music) {
+        return project(d,layers,song,original,music,0);
+    }
+
+    static Composition project(Draft d,Layer[] layers,Uri song,int original,int music,long overlayMs) {
         List<TextureOverlay> images=new ArrayList<>();
         int span=d.span(layers);
-        for(int i=0;i<layers.length;i++)if(i!=2 && layers[i]!=null && !layers[i].hidden)images.add(layers[i].effect(span));
+        boolean compositeNeeded=false;
+        for(int i=0;i<layers.length;i++)if(i!=StackTools.ADJ && !Layer.video(i) && layers[i]!=null && !layers[i].hidden && layers[i].needsCanvas())compositeNeeded=true;
+        if(compositeNeeded)images.add(composite(layers,span));
+        else for(int i=0;i<layers.length;i++)if(i!=StackTools.ADJ && !Layer.video(i) && layers[i]!=null && !layers[i].hidden)images.add(layers[i].effect(span));
         List<Effect> effects=new ArrayList<>();
         if(d.fps>0)effects.add(FrameDropEffect.createDefaultFrameDropEffect(d.fps));
         else for(Timeline.Clip c:d.timeline.clips)if(c.fast()){effects.add(FrameDropEffect.createDefaultFrameDropEffect(60));break;}
-        for(Timeline.Clip clip:d.timeline.clips)if(clip.fadeIn+clip.fadeOut>0){
+        List<Integer> videos=new ArrayList<>();
+        for(int slot:new int[]{Layer.SECOND,2})
+            if(slot<layers.length&&layers[slot]!=null&&!layers[slot].hidden)videos.add(slot);
+        // A composition-wide fade would also darken a video overlay.
+        if(videos.isEmpty())for(Timeline.Clip clip:d.timeline.clips)if(clip.look.keys.active()||clip.fadeIn>0||clip.fadeOut>0){
             effects.add((RgbMatrix)(us,hdr)->{
                 int t=(int)(us/1000),i=d.timeline.index(t);
-                float a=d.timeline.clips.get(i).opacity(t-d.timeline.offsets[i]);
-                a*=a;
-                return new float[]{a,0,0,0,0,a,0,0,0,0,a,0,0,0,0,1};
+                return fadeMatrix(d.timeline.clips.get(i),t-d.timeline.offsets[i]);
             });break;
         }
         // Reserve a sampler for video on GPUs with eight texture units.
         for(int i=0;i<images.size();i+=7)
             effects.add(new OverlayEffect(new ArrayList<>(images.subList(i,Math.min(i+7,images.size())))));
+        Layer adjustment=StackTools.adjustment(layers);
+        if(adjustment!=null && !adjustment.hidden){
+            float[] filtered=StackTools.grade(adjustment,adjustment.start).rgb(),identity=Look.DEFAULT.rgb();
+            effects.add((RgbMatrix)(us,hdr)->adjustment.visible((int)(us/1000))?filtered:identity);
+        }
         if(d.resolution>0 && d.resolution<Math.min(d.width,d.height)){
             float ratio=d.resolution/(float)Math.min(d.width,d.height);
             effects.add(Presentation.createForWidthAndHeight(Math.round(d.width*ratio/2)*2,
@@ -102,6 +149,7 @@ final class Render {
         for(Timeline.Clip c:d.timeline.clips){
             Effect fit=Presentation.createForWidthAndHeight(d.width,d.height,c.fill?Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP:Presentation.LAYOUT_SCALE_TO_FIT);
             List<Effect> perClip=new ArrayList<>();
+            if(!c.photo() && c.look.blur.enabled())perClip.add(new VideoBlur.Feed(c));
             if(c.speed!=1)perClip.add(new SpeedChangeEffect(c.speed));
             if(c.rotation!=0)perClip.add(new ScaleAndRotateTransformation.Builder().setRotationDegrees(-c.rotation).build());
             perClip.add(fit);
@@ -109,16 +157,22 @@ final class Render {
                 float[] rgb=c.look.rgb();
                 perClip.add((RgbMatrix)(us,hdr)->rgb);
             }
-            if(c.look.entrance!=0 || c.look.zoom!=1||c.shiftX!=0||c.shiftY!=0){
+            if(c.look.keys.active()||c.look.entrance!=0 || c.look.zoom!=1||c.shiftX!=0||c.shiftY!=0){
                 Matrix offset=new Matrix();
                 // Media3 uses normalized coordinates with positive Y pointing up.
                 perClip.add((MatrixTransformation)us->{
                     float r=c.look.remaining(us/1000,c.length),z=c.look.scale(r);
-                    offset.setScale(z,z);
-                    offset.postTranslate(2*c.look.x(c.shiftX,r),-2*c.look.y(c.shiftY,r));
+                    Keys.Pose k=c.look.keys.at(us/1000,c.length);
+                    // Rotate in pixel space before returning to normalized coordinates.
+                    offset.setScale(z*k.scale*d.width,z*k.scale*d.height);
+                    offset.postRotate(-k.angle);
+                    offset.postScale(1f/d.width,1f/d.height);
+                    offset.postTranslate(2*(k.x+c.look.x(c.shiftX,r)),-2*(k.y+c.look.y(c.shiftY,r)));
                     return offset;
                 });
             }
+            if(!videos.isEmpty() && (c.look.keys.active()||c.fadeIn>0||c.fadeOut>0))
+                perClip.add((RgbMatrix)(us,hdr)->fadeMatrix(c,(int)(us/1000)));
             EditedMediaItem.Builder builderItem=new EditedMediaItem.Builder(item(c));
             if(c.photo())builderItem.setFrameRate(d.fps==0?30:d.fps);
             main.add(builderItem.setRemoveAudio(original==0 || c.photo() || c.fast())
@@ -130,33 +184,78 @@ final class Render {
                 .setEffects(new Effects(Collections.emptyList(),Collections.singletonList(Presentation.createForWidthAndHeight(d.width,d.height,Presentation.LAYOUT_SCALE_TO_FIT)))).build());
         }
         List<EditedMediaItemSequence> sequences=new ArrayList<>();
-        Layer pip=layers[2]!=null && !layers[2].hidden?layers[2]:null;
-        // Media3 draws the primary sequence on top. The non-looping edit fixes the end.
-        if(pip!=null){
-            EditedMediaItem top=new EditedMediaItem.Builder(MediaItem.fromUri(Uri.parse(d.pip)))
-                .setRemoveAudio(true).build();
-            sequences.add(new EditedMediaItemSequence.Builder(top).setIsLooping(true).build());
+        // A silent tail cannot introduce audio. We only need forced silence if
+        // a later real clip may introduce audio after an image or silent video.
+        boolean force=false;
+        for(int i=1;i<d.timeline.clips.size();i++)if(!main.get(i).removeAudio)force=true;
+        for(int slot:videos){
+            Layer pip=layers[slot];
+            MediaItem source=MediaItem.fromUri(Uri.parse(slot==2?d.pip:d.pip2));
+            EditedMediaItem.Builder overlayItem=new EditedMediaItem.Builder(source).setRemoveAudio(true);
+            if(pip.fx.key!=0)overlayItem.setEffects(new Effects(Collections.emptyList(),Collections.singletonList(new VideoKey(pip.fx,false))));
+            EditedMediaItem top=overlayItem.build();
+            if(pip.videoMs>0){
+                EditedMediaItemSequence.Builder once=new EditedMediaItemSequence.Builder();
+                if(pip.start>0)once.addItem(spacer(pip.start,d));
+                MediaItem part=source.buildUpon().setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(pip.sourceIn).setEndPositionMs((long)pip.sourceIn+pip.end-pip.start).build()).build();
+                once.addItem(new EditedMediaItem.Builder(part).setRemoveAudio(true).setEffects(top.effects).build());
+                if(span>pip.end)once.addItem(spacer(span-pip.end,d));
+                sequences.add(once.build());
+            }else if(!force)sequences.add(new EditedMediaItemSequence.Builder(top).setIsLooping(true).build());
+            else{
+                // Media3 1.6.1 applies forceAudioTrack to every sequence. For
+                // looping video-only input it passes TIME_UNSET to the silence
+                // generator. Bound each repetition and clip the last one.
+                if(overlayMs<=0)throw new IllegalStateException("Overlay duration unavailable");
+                long copies=(span-1L)/overlayMs+1;
+                if(copies>100000)throw new IllegalArgumentException("Too many overlay repeats");
+                EditedMediaItemSequence.Builder bounded=new EditedMediaItemSequence.Builder();
+                for(long j=1;j<copies;j++)bounded.addItem(top);
+                long rest=span-(copies-1)*overlayMs;
+                if(rest==overlayMs)bounded.addItem(top);
+                else{
+                    MediaItem last=source.buildUpon().setClippingConfiguration(
+                        new MediaItem.ClippingConfiguration.Builder().setEndPositionMs(rest).build()).build();
+                    bounded.addItem(new EditedMediaItem.Builder(last).setRemoveAudio(true).setEffects(top.effects).build());
+                }
+                sequences.add(bounded.build());
+            }
         }
         sequences.add(new EditedMediaItemSequence.Builder(main).build());
         if(song!=null && music>0){
+            List<AudioProcessor> audioFx=Tone.chain(gain(music),d.musicFilter);
+            if(d.mix.eq()||d.mix.duck!=0||!d.mix.volume.isEmpty())audioFx.add(new MusicMix.Processor(d.mix,d.sounds));
             EditedMediaItem track=new EditedMediaItem.Builder(MediaItem.fromUri(song))
-                .setRemoveVideo(true).setEffects(new Effects(Tone.chain(gain(music),d.musicFilter),Collections.emptyList())).build();
+                .setRemoveVideo(true).setEffects(new Effects(audioFx,Collections.emptyList())).build();
             sequences.add(new EditedMediaItemSequence.Builder(track).setIsLooping(true).build());
         }
         for(Sound s:d.sounds)if(!s.muted && s.at<span && s.volume>0)sequences.add(s.sequence(span));
         Composition.Builder builder=new Composition.Builder(sequences)
-            .experimentalSetForceAudioTrack(original>0 && main.size()>1)
+            .experimentalSetForceAudioTrack(force)
             .setEffects(new Effects(Collections.emptyList(),effects))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL);
-        if(pip!=null)builder.setVideoCompositorSettings(new VideoCompositorSettings(){
+        if(!videos.isEmpty())builder.setVideoCompositorSettings(new VideoCompositorSettings(){
             final OverlaySettings normal=new StaticOverlaySettings.Builder().build();
-            final OverlaySettings shown=pip.settings(d.width,d.height,pip.iw,true);
-            final OverlaySettings hidden=pip.settings(d.width,d.height,pip.iw,false);
+            final OverlaySettings[] shown=new OverlaySettings[videos.size()],hidden=new OverlaySettings[videos.size()];
+            {
+                for(int i=0;i<videos.size();i++){
+                    Layer l=layers[videos.get(i)];
+                    shown[i]=l.settings(d.width,d.height,l.iw,true);
+                    hidden[i]=l.settings(d.width,d.height,l.iw,false);
+                }
+            }
             @Override public androidx.media3.common.util.Size getOutputSize(List<androidx.media3.common.util.Size> sizes){
                 return new androidx.media3.common.util.Size(d.width,d.height);
             }
             @Override public OverlaySettings getOverlaySettings(int id,long us){
-                return id==0?(pip.visible((int)(us/1000))?shown:hidden):normal;
+                if(id<0||id>=videos.size())return normal;
+                Layer pip=layers[videos.get(id)];
+                int ms=(int)(us/1000);
+                if(!pip.visible(ms))return hidden[id];
+                if(!pip.keys.active()&&pip.fadeIn==0&&pip.fadeOut==0)return shown[id];
+                int total=d.span(layers);
+                return pip.settings(d.width,d.height,pip.iw,pip.opacity(ms,total),pip.pose(ms,total));
             }
         });
         return builder.build();
@@ -216,28 +315,41 @@ final class Render {
             float zoom=clip.fill?Math.max(sx,sy):Math.min(sx,sy);
             m.postTranslate(-b.getWidth()/2f,-b.getHeight()/2f);
             float phase=clip.look.remaining(ms-t.offsets[index],clip.length),z=zoom*clip.look.scale(phase);
-            m.postRotate(clip.rotation);m.postScale(z,z);
-            m.postTranslate(w*(.5f+clip.look.x(clip.shiftX,phase)),h*(.5f+clip.look.y(clip.shiftY,phase)));
+            Keys.Pose key=clip.look.keys.at(ms-t.offsets[index],clip.length);
+            m.postRotate(clip.rotation+key.angle);m.postScale(z*key.scale,z*key.scale);
+            m.postTranslate(w*(.5f+key.x+clip.look.x(clip.shiftX,phase)),h*(.5f+key.y+clip.look.y(clip.shiftY,phase)));
             Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
             if(clip.look.graded())p.setColorFilter(new ColorMatrixColorFilter(clip.look.matrix()));
             p.setAlpha(Math.round(255*clip.opacity(ms-t.offsets[index])));
             c.save();
             
             if(ms<t.total)c.drawBitmap(b,m,p);c.restore();
-            Layer pip=layers[2]!=null && !layers[2].hidden?layers[2]:null;
+            for(int slot:new int[]{2,Layer.SECOND}){
+            Layer pip=slot<layers.length?layers[slot]:null;
             if(pip!=null && pip.visible(ms)){
                 try(MediaMetadataRetriever v=new MediaMetadataRetriever()){
-                    v.setDataSource(context,Uri.parse(draft.pip));
+                    v.setDataSource(context,Uri.parse(slot==2?draft.pip:draft.pip2));
                     long length=Long.parseLong(v.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-                    Bitmap frame=v.getScaledFrameAtTime((ms%length)*1000L,MediaMetadataRetriever.OPTION_CLOSEST,1600,1600);
+                    if(length<=0)throw new IOException("Invalid overlay duration");
+                    Bitmap frame=v.getScaledFrameAtTime(pip.mediaTime(ms,length)*1000L,MediaMetadataRetriever.OPTION_CLOSEST,1600,1600);
                     if(frame==null)throw new IOException("Overlay frame unavailable");
-                    p.setAlpha(Math.round(255*pip.alpha));
-                    RectF rect=pip.bounds(w,h);
-                    c.save();c.rotate(pip.angle,rect.centerX(),rect.centerY());
-                    c.drawBitmap(frame,null,rect,p);c.restore();
+                    Paint overlay=new Paint(Paint.FILTER_BITMAP_FLAG);
+                    Keys.Pose pose=pip.pose(ms,draft.span(layers));
+                    overlay.setAlpha(Math.round(255*pip.opacity(ms,draft.span(layers))));
+                    RectF rect=pip.bounds(w,h,pose);
+                    c.save();c.rotate(pip.angle+pose.angle,rect.centerX(),rect.centerY());
+                    StackTools matte=new StackTools();matte.key=pip.fx.key;matte.tolerance=pip.fx.tolerance;
+                    c.drawBitmap(matte.keyed(frame),null,rect,overlay);c.restore();
                 }
             }
-            for(int i=0;i<layers.length;i++)if(i!=2 && layers[i]!=null && layers[i].visible(ms))layers[i].draw(c,w,h,layers[i].opacity(ms,draft.span(layers)));
+            }
+            StackTools.draw(c,layers,w,h,ms,draft.span(layers),-1);
+            Layer adj=StackTools.adjustment(layers);
+            if(adj!=null && adj.visible(ms)){
+                Bitmap filtered=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+                new Canvas(filtered).drawBitmap(result,0,0,StackTools.filter(adj,ms));
+                c.drawBitmap(filtered,0,0,null);filtered.recycle();
+            }
             try(FileOutputStream out=new FileOutputStream(file)){
                 if(!result.compress(Bitmap.CompressFormat.JPEG,95,out)) throw new IOException("JPEG failed");
             }

@@ -1,4 +1,24 @@
-# Dahlia 26.0.16.0 — Color and motion
+# Dahlia 26.0.17.0 — Layers and keyframes
+
+Dahlia is a video editor for Android 10 and newer. This release adds keyframes, editable easing curves and motion presets. Share projects as .dah files and animation presets as .ptl files.
+
+Tap a timeline layer to show its trim handles. Drag an edge to trim, drag the middle to move, or tap again for tools. New images last three seconds. New video overlays play once from the playhead. Existing projects keep their previous timing.
+
+Use Assets to add up to two video overlays and three images. Each video has its own timing, chroma key and animation controls. Multiple video decoders can strain older phones. Motion blur remains experimental and may slow preview.
+
+Audio tools include beat detection and snapping, voice recording, equalization, ducking and volume keyframes. Bloom adds quality options, repeated runs and frame pacing measurements. Recent Android exit reasons stay on the device.
+
+### .dah version 1
+
+A ZIP stream in the following order, with no directory entries or extra files
+
+1. `project.json` encoded as UTF-8, with `format` set to `Dahlia`, integer `version` 1, boolean `portable`, and `project` using the Draft.encode schema. Linked projects also include a private lookup token in `link`.
+2. Portable only. Unique source bytes under `media/0`, `media/1`, and so on. Project references use these names in first-use order across clips, image, audio, pip, extra0, extra2 and sound tracks. Linked files use the same names without embedding media.
+3. Portable only. Fonts at `fonts/<lowercase SHA-256>` sorted by digest. Layer typeface values reference the digest.
+
+Limits include 2 MiB for project.json, 4096 clips, 8 GiB total uncompressed assets and 12 MiB per font. Import needs free space for extracted assets plus a reserve. No thumbnail is required. Dahlia generates the cover from the imported footage.
+
+## Dahlia 26.0.16.0 — Color and motion
 
 Tap Done in the clip header to save pending edits. Back cancels. In Adjust, RGB opens three independent sliders. Existing channel values remain compatible.
 

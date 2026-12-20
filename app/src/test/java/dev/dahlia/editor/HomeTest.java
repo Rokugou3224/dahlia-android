@@ -252,4 +252,75 @@ public class HomeTest {
         assertTrue(saved.mute);assertEquals(2,saved.speed,0);
         for(int k=0;k<3;k++)assertEquals(15*k-20,saved.look.value(10+k));
     }
+
+    @Test public void stressStatsAndRetention(){
+        BloomStats.Pacing gaps=new BloomStats.Pacing();
+        assertTrue(Double.isNaN(gaps.percentile(.95)));
+        for(int i=1;i<=20;i++)gaps.frame(i*33000000L);
+        gaps.frame(760000000L);
+        assertEquals(33,gaps.percentile(.95),.01);
+        assertEquals(100,gaps.percentile(1),.01);
+        Editor e=Robolectric.buildActivity(Editor.class).setup().get();
+        PreferencesPage page=new PreferencesPage(e);page.main();
+        Benchmark b=new Benchmark(page);b.show();
+        assertNotNull(find(page.frame,"Run stress test · 9 passes"));
+        b.start(9);b.cancel();assertNull(e.benchmark);
+        for(int i=0;i<9;i++){
+            b.samples[3][i]=3000;b.samples[4][i]=1500000;
+            b.stats.durations[i]=6000;b.stats.frames[i]=180;
+            b.stats.pacing[i].frame(1);b.stats.pacing[i].frame(33000001);
+        }
+        for(int i=1;i<=11;i++){
+            Arrays.fill(b.samples[0],i);
+            b.complete();
+        }
+        String r=e.prefs().getString(Benchmark.LAST,"");
+        assertTrue(r.contains("2.00× real time · 60.0 fps"));
+        assertTrue(r.contains("2.00 Mbps"));
+        assertTrue(r.contains("median of 9"));
+        assertTrue(r.length()<3000);
+        assertTrue(e.prefs().getString(Benchmark.key(9),"").contains("Preview 2.0 fps"));
+        b.history();b.remove(r);
+        assertTrue(e.prefs().getString(Benchmark.LAST,"").contains("Preview 10.0 fps"));
+        assertEquals("",e.prefs().getString(Benchmark.key(9),""));
+        page.d.dismiss();
+    }
+
+    @Test public void bloomQualityGrid(){
+        boolean[] ok=new boolean[15];
+        ok[2]=ok[8]=ok[14]=ok[4]=true;
+        assertEquals(2,BloomQuality.next(ok,-1,2));
+        assertEquals(8,BloomQuality.next(ok,2,2));
+        assertEquals(14,BloomQuality.next(ok,8,2));
+        assertEquals(-1,BloomQuality.next(ok,14,2));
+        assertEquals(-1,BloomQuality.next(ok,-1,0));
+        for(int i=0;i<15;i++){
+            BloomQuality q=new BloomQuality(i);
+            assertEquals(new int[]{480,720,1080,1440,2160}[i/3],q.height);
+            assertEquals(new int[]{24,30,60}[i%3],q.fps);
+            assertTrue(q.matches(q.width,q.height,q.fps*6,5990));
+            assertFalse(q.matches(q.width/2,q.height,q.fps*6,5990));
+            assertFalse(q.matches(q.width,q.height,q.fps*3,5990));
+            assertTrue(q.smooth(q.fps,0,1100,0));
+            assertFalse(q.smooth(q.fps,0,1100,2));
+            assertFalse(q.smooth(q.fps/2,0,1100,0));
+        }
+    }
+    @Test public void bloomSelectAndClean() throws Exception {
+        Editor e=Robolectric.buildActivity(Editor.class).setup().get();
+        PreferencesPage page=new PreferencesPage(e);page.main();
+        Benchmark b=new Benchmark(page);
+        Arrays.fill(b.supported,false);b.supported[2]=true;
+        b.show();b.choose();
+        assertFalse(find(page.frame,"24 fps").isEnabled());
+        find(page.frame,"60 fps").performClick();
+        assertEquals(2,b.selected);
+        b.begin(true,1);assertEquals(2,b.current);
+        java.io.File img=b.pattern=java.io.File.createTempFile("bloom-", ".png",e.getCacheDir());
+        java.io.File src=b.source=java.io.File.createTempFile("bloom-", ".mp4",e.getCacheDir());
+        assertEquals(60,new BloomQuality(2).sample(img).frameRate);
+        b.preparing=true;b.cancel();
+        assertFalse(img.exists());assertFalse(src.exists());assertNull(e.benchmark);
+        page.d.dismiss();
+    }
 }

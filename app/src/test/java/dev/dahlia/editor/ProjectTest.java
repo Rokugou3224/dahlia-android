@@ -33,7 +33,9 @@ public class ProjectTest {
         Layer loaded=new Layer(1080,720);
         loaded.restore(saved.layers[2]);
         assertTrue(loaded.visible(10));assertFalse(loaded.visible(600));
-        androidx.media3.transformer.Composition c=Render.project(saved,new Layer[]{null,Layer.title("Text"),loaded},Uri.parse("content://test/music"),90,60);
+        androidx.media3.transformer.Composition c=Render.project(saved,new Layer[]{null,Layer.title("Text"),loaded},Uri.parse("content://test/music"),90,60,1500);
+        assertFalse(c.sequences.get(0).isLooping);
+        assertEquals(3,c.sequences.get(0).editedMediaItems.size());
         assertEquals(3,c.sequences.size());
         assertEquals(2,c.sequences.get(1).editedMediaItems.size());
         assertEquals(0f,c.videoCompositorSettings.getOverlaySettings(0,700000).getAlphaScale(),0f);
@@ -97,7 +99,10 @@ public class ProjectTest {
             e.stage.layers[3].start=300;
             e.stage.layers[3].end=3000;
             tracks.rows();
-            float rowY=tracks.ruler+tracks.mainH+3.5f*tracks.rowH;
+            int stickerRow=0;
+            while(stickerRow<tracks.count && tracks.lanes[stickerRow]!=3)stickerRow++;
+            assertTrue(stickerRow<tracks.count);
+            float rowY=tracks.ruler+tracks.mainH+(stickerRow-.5f)*tracks.rowH;
             float right=tracks.x(3000);
             tracks.onTouchEvent(MotionEvent.obtain(100,100,MotionEvent.ACTION_DOWN,right,rowY,0));
             tracks.beginLayerDrag();
@@ -134,7 +139,7 @@ public class ProjectTest {
                 assertTrue(e.stage.canvas.getWidth()<=e.stage.getWidth());
                 assertTrue(e.stage.canvas.getHeight()<=e.stage.getHeight());
                 assertTrue(e.studio.transport.getBottom()<=e.strip.getTop());
-                assertTrue(e.strip.getBottom()<=e.studio.dock.getTop());
+                assertTrue(e.strip.getBottom()<=e.studio.toolbar.getTop());
                 assertTrue(e.stage.getRight()<=e.strip.getLeft() || e.stage.getBottom()<=e.studio.transport.getTop());
                 assertTrue(e.clock.getRight()<=e.play.getLeft());
             }

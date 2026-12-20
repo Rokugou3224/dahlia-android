@@ -81,6 +81,7 @@ final class PreferencesPage {
         link("Appearance",Palette.modes[e.palette.mode]+"   ·   "+Appearance.hex(e.palette.raw),()->new Appearance(this).show());
         link("Imported fonts","Add and manage TTF and OTF files",()->e.fonts.manage(this));
         link("Editing preferences","Gestures, snapping, playback and haptics",e::editorSettings);
+        link("Storage","Projects, recordings and temporary files",()->Workspace.storage(e));
         link("Diagnostics","Run Dahlia Bloom and compare performance",()->new Benchmark(this).show());
         section("Help shape Dahlia");
         link("Community & support","Discord, email and GitHub",this::community);

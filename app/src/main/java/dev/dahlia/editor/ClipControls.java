@@ -12,11 +12,15 @@ final class ClipControls {
     final Timeline.Clip clip;
     final TextView summary;
     SeekBar speed,length,in,out;
-    int angle;
+    int angle,initialIn,initialOut;
+    final Dialog dialog;
+    final int slot;
+    final Timeline original;
     boolean muted,crop,followPitch;
     static float rate(int step){return step<=38?(step+2)/20f:step<=98?2+(step-38)/10f:step-90;}
     static int step(float rate){return rate<=2?Math.round(rate*20)-2:rate<=8?38+Math.round((rate-2)*10):90+Math.round(rate);}
     ClipControls(Editor editor,int index,Timeline.Clip c,Dialog box,LinearLayout root){
+        dialog=box;slot=index;original=editor.draft.timeline;
         e=editor;page=root;clip=c;followPitch=c.followPitch;angle=c.rotation;muted=c.mute;crop=c.fill;
         summary=e.label(page,"",16,40);
         if(c.photo())length=slider("Photo duration",Math.max(600,c.length/100),Math.max(1,c.length/100),1);
@@ -36,22 +40,26 @@ final class ClipControls {
         if(!c.photo())QuickEdits.check(e,page,"Mute clip",muted).setOnCheckedChangeListener((v,b)->muted=b);
         TextView rotate=e.button(options,"Rotate · "+angle+"°",false,()->{});
         rotate.setOnClickListener(v->{angle=(angle+90)%360;rotate.setText("Rotate · "+angle+"°");});
-        e.button(options,"Reset fades",false,()->{in.setProgress(0);out.setProgress(0);update();});
-        int initialIn=in.getProgress(),initialOut=out.getProgress();
-        box.findViewById(android.R.id.button1).setOnClickListener(v->{
-            int ms=duration();
-            int fadeIn=in.getProgress()==initialIn?Math.min(ms,c.fadeIn):fade(in);
-            int fadeOut=out.getProgress()==initialOut?Math.min(ms,c.fadeOut):fade(out);
-            if(ms==c.length && selectedRate()==c.speed && angle==c.rotation && muted==c.mute &&
-                crop==c.fill && followPitch==c.followPitch && fadeIn==c.fadeIn && fadeOut==c.fadeOut){
-                box.dismiss();return;
-            }
-            if(speed!=null&&rate(speed.getProgress())>8&&ms<40){e.toast("Use a longer clip or lower speed.");return;}
-            if((long)e.duration-c.length+ms>Integer.MAX_VALUE||ms==Integer.MAX_VALUE){e.toast("Choose a faster speed for this clip.");return;}
-            Timeline.Clip next=new Timeline.Clip(c.uri,c.photo()?0:c.from,c.photo()?ms:c.to,c.mime,
-                selectedRate(),angle,muted,crop,fadeIn,fadeOut,c.shiftX,c.shiftY,followPitch,c.look);
-            box.dismiss();e.replace(index,next);
-        });
+        e.button(options,"Reset fades",false,()->{initialIn=initialOut=-1;in.setProgress(0);out.setProgress(0);update();});
+        initialIn=in.getProgress();initialOut=out.getProgress();
+        box.findViewById(android.R.id.button1).setOnClickListener(v->commit());
+    }
+    boolean commit(){
+        if(e.draft==null || e.draft.timeline!=original || original.clips.get(slot)!=clip){
+            dialog.dismiss();e.toast("Clip changed. Reopen clip controls.");return false;
+        }
+        int ms=duration();
+        int fadeIn=in.getProgress()==initialIn?Math.min(ms,clip.fadeIn):fade(in);
+        int fadeOut=out.getProgress()==initialOut?Math.min(ms,clip.fadeOut):fade(out);
+        if(ms==clip.length && selectedRate()==clip.speed && angle==clip.rotation && muted==clip.mute &&
+            crop==clip.fill && followPitch==clip.followPitch && fadeIn==clip.fadeIn && fadeOut==clip.fadeOut){
+            dialog.dismiss();return true;
+        }
+        if(selectedRate()>8&&ms<40){e.toast("Use a longer clip or lower speed.");return false;}
+        if((long)original.total-clip.length+ms>=Integer.MAX_VALUE){e.toast("Choose a faster speed for this clip.");return false;}
+        Timeline.Clip next=new Timeline.Clip(clip.uri,clip.photo()?0:clip.from,clip.photo()?ms:clip.to,clip.mime,
+            selectedRate(),angle,muted,crop,fadeIn,fadeOut,clip.shiftX,clip.shiftY,followPitch,clip.look);
+        dialog.dismiss();e.replace(slot,next);return true;
     }
     float selectedRate(){return speed==null?1:speed.getProgress()==step(clip.speed)?clip.speed:rate(speed.getProgress());}
     int duration(){return length!=null?(length.getProgress()==Math.max(1,clip.length/100)?clip.length:length.getProgress()*100):Math.max(1,Math.round((clip.to-clip.from)/selectedRate()));}

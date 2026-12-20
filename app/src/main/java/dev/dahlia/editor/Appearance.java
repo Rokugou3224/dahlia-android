@@ -66,6 +66,7 @@ final class Appearance {
             });
         }
         page.note("Text contrast adjusts automatically. Set OLED glow to 0% for pure black.");
+        page.note("The theme applies now. The launcher icon updates when you leave Dahlia from the project library. Custom colors use the nearest preset. Android themed icons may override it.");
         LinearLayout row=e.row(page.content);
         e.button(row,"Reset",false,()->{mode=3;color=Bloom.PINK;glow=65;sync();});
         e.button(row,"Apply",true,this::apply);

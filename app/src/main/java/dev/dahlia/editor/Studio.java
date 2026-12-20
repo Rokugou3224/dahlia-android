@@ -30,6 +30,7 @@ final class Studio extends ViewGroup {
     final Editor e;
     final LinearLayout header;
     final HorizontalScrollView dock;
+    final LinearLayout toolbar;
     final FrameLayout transport;
     final TextView expand,quality;
     boolean expanded;
@@ -40,7 +41,7 @@ final class Studio extends ViewGroup {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         Glyph(String data){
             path=PathParser.createPathFromPathData(data);
-            p.setStrokeWidth(1.7f);p.setColor(Bloom.PINK);
+            p.setStrokeWidth(1.7f);p.setColor(e.palette.accent);
             p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);
         }
         @Override public void draw(Canvas c){
@@ -102,7 +103,7 @@ final class Studio extends ViewGroup {
         header.addView(new Space(e),dp(8),1);
         e.save=key("Export",null,false,()->e.export(false));
         e.save.setText("Export");e.save.setTextSize(14);e.save.setTypeface(Typeface.DEFAULT_BOLD);
-        e.save.setBackground(surface(Bloom.PINK,11));e.save.setTextColor(0xff2b1020);
+        e.save.setBackground(surface(e.palette.fill,11));e.save.setTextColor(e.palette.onFill);
         header.addView(e.save,dp(77),dp(40));
         addView(header);
         addView(e.stage);
@@ -152,36 +153,87 @@ final class Studio extends ViewGroup {
         dock.setHorizontalFadingEdgeEnabled(true);
         dock.setFadingEdgeLength(dp(14));
         dock.setFillViewport(true);
-        dock.setBackgroundColor(0xff101012);
         buttons=new LinearLayout(e);
         dock.addView(buttons,WRAP_CONTENT,MATCH_PARENT);
         standard();
-        addView(dock);
+        toolbar=new LinearLayout(e);
+        toolbar.setBackgroundColor(0xff101012);
+        addKey(toolbar,"Assets",ADD,e::layersPanel);
+        toolbar.addView(dock,new LinearLayout.LayoutParams(0,MATCH_PARENT,1));
+        toolbar.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(dp(68),MATCH_PARENT));
+        addView(toolbar);
     }
     final LinearLayout buttons;
     void gradingKeys(){
         addKey(buttons,"Adjust","M3 6H7M11 6H21M3 12H13M17 12H21M3 18H7M11 18H21M9 4V8M15 10V14M9 16V20",()->Adjust.open(e,false));
         addKey(buttons,"Entrance","M4 4H20V20H4Z M12 17V7M7 12L12 7L17 12",()->Adjust.open(e,true));
     }
+    final java.util.ArrayList<TextView> tools=new java.util.ArrayList<>();
+    void customize(){
+        e.pause();
+        LinearLayout page=e.column();android.app.Dialog box=e.panel("Customize toolbar",page);
+        e.label(page,"Check tools to show them. Tap ↑ to move one to the front. Assets and Customize stay accessible.",14,78);
+        for(TextView tool:tools){
+            String name=tool.getText().toString();
+            LinearLayout row=e.row(page);
+            CheckBox check=QuickEdits.check(e,row,name,e.enabled("tool:"+name));
+            check.setLayoutParams(new LinearLayout.LayoutParams(0,dp(52),3));
+            check.setOnCheckedChangeListener((v,on)->e.prefs().edit().putBoolean("tool:"+name,on).apply());
+            e.button(row,"↑",false,()->{
+                e.prefs().edit().putLong("rank:"+name,System.currentTimeMillis()).putBoolean("tool:"+name,true).apply();
+                box.dismiss();standard();customize();
+            }).setContentDescription("Move "+name+" to front");
+        }
+        e.button(page,"Reset toolbar",false,()->{
+            android.content.SharedPreferences.Editor edit=e.prefs().edit();
+            for(TextView v:tools)edit.remove("rank:"+v.getText()).remove("tool:"+v.getText());
+            edit.apply();box.dismiss();
+        });
+        box.setOnDismissListener(x->{if(e.studio==this)standard();});box.show();
+    }
+    void compare(boolean before){
+        if(e.stage==null||e.studio!=this||e.stage.before==before)return;
+        e.stage.compare(before);e.showTime(e.strip.getProgress());
+        if(e.blurFeed!=null&&!e.player.isPlaying())e.seekVideo(e.strip.getProgress());
+    }
     void standard(){
         buttons.removeAllViews();dock.scrollTo(0,0);
         addKey(buttons,"Edit",CUT,e::clipsPanel);
+        addKey(buttons,"Animate",COVER,()->new KeyPanel(e,e.draft.timeline.index(e.strip.getProgress()),null).open());
+        addKey(buttons,"Compare",FULL,()->compare(!e.stage.before));
+        TextView compare=(TextView)buttons.getChildAt(buttons.getChildCount()-1);
+        compare.setContentDescription("Hold to see original");
+        compare.setOnTouchListener((v,event)->{
+            int a=event.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN)compare(true);
+            if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL)compare(false);
+            return true;
+        });
+        addKey(buttons,"Tracks",STACK,e.strip::tracks);
+        addKey(buttons,"Frames",FULL,e::fineSeek);
         addKey(buttons,"Split",SPLIT,()->e.edit("Split"));
         addKey(buttons,"Audio",AUDIO,e::audioPanel);
         addKey(buttons,"Text",TYPE,e::textMenu);
         gradingKeys();
-        addKey(buttons,"Overlay",STACK,e::layersPanel);
         addKey(buttons,"Stickers",STICK,()->e.editLayer(3));
         addKey(buttons,"Add clip",ADD,()->e.pick(Editor.ADD));
         addKey(buttons,"Cover",COVER,()->e.export(true));
         addKey(buttons,"Canvas",FULL,e::frameMenu);
         addKey(buttons,"Settings",HELP,e::settings);
+        tools.clear();
+        for(int i=0;i<buttons.getChildCount();i++)tools.add((TextView)buttons.getChildAt(i));
+        tools.sort((a,b)->Long.compare(e.prefs().getLong("rank:"+b.getText(),0),e.prefs().getLong("rank:"+a.getText(),0)));
+        buttons.removeAllViews();
+        for(TextView v:tools)if(e.enabled("tool:"+v.getText()))buttons.addView(v);
+        addKey(buttons,"Customize",HELP,this::customize);
     }
     void clipTools(){
         buttons.removeAllViews();dock.scrollTo(0,0);
         addKey(buttons,"Back",BACK,this::standard);
+        addKey(buttons,"Animate",COVER,()->new KeyPanel(e,e.draft.timeline.index(e.strip.getProgress()),null).open());
+        addKey(buttons,"Frames",FULL,e::fineSeek);
         gradingKeys();
-        addKey(buttons,"Clip",FULL,()->e.settingsForClip(e.draft.timeline.index(e.strip.getProgress()),e.draft.timeline.clips.get(e.draft.timeline.index(e.strip.getProgress()))));
+        addKey(buttons,"Edit",FULL,()->e.settingsForClip(e.draft.timeline.index(e.strip.getProgress()),e.draft.timeline.clips.get(e.draft.timeline.index(e.strip.getProgress()))));
         addKey(buttons,"Trim",CUT,e::clipsPanel);
         addKey(buttons,"Select",STACK,()->QuickEdits.show(e,false));
         addKey(buttons,"Copy style",COVER,()->QuickEdits.show(e,true));
@@ -204,7 +256,7 @@ final class Studio extends ViewGroup {
     void recolor(){
         Palette p=e.palette;
         setBackgroundColor(p.base);
-        for(View area:new View[]{header,transport,dock}){
+        for(View area:new View[]{header,transport,toolbar}){
             area.setBackgroundColor(p.base);tint(area);
         }
         quality.setBackground(surface(p.card,11));
@@ -247,7 +299,7 @@ final class Studio extends ViewGroup {
         typography=new Typography(e,this::renderTitle);
         composer.addView(typography,new LinearLayout.LayoutParams(-1,0,1));
         addView(composer);
-        for(View v:new View[]{header,dock,transport,e.strip})v.setVisibility(GONE);
+        for(View v:new View[]{header,toolbar,transport,e.strip})v.setVisibility(GONE);
         e.stage.composingIndex=e.textSlot;e.stage.composing=true;
         input.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
@@ -272,7 +324,7 @@ final class Studio extends ViewGroup {
         e.stage.composing=false;e.stage.preview=null;
         e.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(input.getWindowToken(),0);
         removeView(composer);composer=null;input=null;typography=null;
-        for(View v:new View[]{header,dock,transport,e.strip})v.setVisibility(VISIBLE);
+        for(View v:new View[]{header,toolbar,transport,e.strip})v.setVisibility(VISIBLE);
         e.applyInsets();e.update();requestApplyInsets();
     }
     void gestures(){
@@ -284,7 +336,7 @@ final class Studio extends ViewGroup {
         gestures();
         icon(expand,expanded?SMALL:FULL,21);
         expand.setContentDescription(expanded?"Restore editor":"Expand preview");
-        for(View v:new View[]{e.strip,dock,header})v.setVisibility(expanded?GONE:VISIBLE);
+        for(View v:new View[]{e.strip,toolbar,header})v.setVisibility(expanded?GONE:VISIBLE);
         requestLayout();
     }
     private void measure(View v,int w,int h){
@@ -307,7 +359,7 @@ final class Studio extends ViewGroup {
         e.clock.getLayoutParams().width=Math.min(dp(105),Math.max(dp(65),panel/2-dp(72)));
         measure(transport,panel,bar);
         measure(e.strip,panel,tracks);
-        measure(dock,w,bottom);
+        measure(toolbar,w,bottom);
         setMeasuredDimension(w,h);
     }
     private void place(View v,int x,int y){v.layout(x,y,x+v.getMeasuredWidth(),y+v.getMeasuredHeight());}
@@ -318,6 +370,6 @@ final class Studio extends ViewGroup {
         place(e.stage,0,top);
         int y=x==0?e.stage.getBottom():top;
         place(transport,x,y);
-        if(!expanded){place(e.strip,x,transport.getBottom());place(dock,0,b-t-dock.getMeasuredHeight());}
+        if(!expanded){place(e.strip,x,transport.getBottom());place(toolbar,0,b-t-toolbar.getMeasuredHeight());}
     }
 }

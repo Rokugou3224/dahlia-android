@@ -19,7 +19,7 @@ final class Timeline {
         }
         int source(int local){return (int)Math.min(to,(long)from+Math.round(local*speed));}
         int local(int source){return Math.min(length,Math.round(source/speed));}
-        float opacity(int t){return Sound.level(t,length,fadeIn,fadeOut);}
+        float opacity(int t){return look.keys.at(t,length).alpha*Sound.level(t,length,fadeIn,fadeOut);}
 
         boolean photo(){return mime.startsWith("image/");}
         Clip(String uri,int from,int to){this(uri,from,to,"");}
@@ -92,7 +92,9 @@ final class Timeline {
     }
     Timeline duplicate(int i){
         List<Clip> list=new ArrayList<>(clips);
-        list.add(i+1,list.get(i));
+        // Preview detects cuts by clip identity, including Auto blur's frame history.
+        Clip source=list.get(i);
+        list.add(i+1,source.styled(source.look));
         return new Timeline(list);
     }
     Timeline move(int i,int j){
@@ -106,8 +108,10 @@ final class Timeline {
         int at=c.source(time-offsets[i]);
         if(at<=c.from || at>=c.to)throw new IllegalArgumentException("Scrub inside a clip to split");
         List<Clip> list=new ArrayList<>(clips);
-        list.set(i,c.region(c.from,at));
-        list.add(i+1,c.region(at,c.to));
+        Clip left=c.region(c.from,at),right=c.region(at,c.to);
+        int k=Keys.tick(time-offsets[i],c.length);
+        list.set(i,left.styled(left.look.withKeys(c.look.keys.slice(0,k))));
+        list.add(i+1,right.styled(right.look.withKeys(c.look.keys.slice(k,1000))));
         return new Timeline(list);
     }
     Timeline trim(int time,boolean keepRight){
@@ -116,7 +120,9 @@ final class Timeline {
         int at=c.source(time-offsets[i]);
         if(at<=c.from || at>=c.to)throw new IllegalArgumentException("Choose a point inside the clip");
         List<Clip> list=new ArrayList<>(clips);
-        list.set(i,c.region(keepRight?at:c.from,keepRight?c.to:at));
+        // Trimming keeps the same clip. Splitting assigns effects to separate pieces.
+        list.set(i,new Clip(c.uri,keepRight?at:c.from,keepRight?c.to:at,c.mime,c.speed,c.rotation,
+            c.mute,c.fill,c.fadeIn,c.fadeOut,c.shiftX,c.shiftY,c.followPitch,c.look));
         return new Timeline(list);
     }
 

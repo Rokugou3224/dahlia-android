@@ -27,6 +27,7 @@ final class Home extends LinearLayout {
     private final String version;
     private int order,query;
     private boolean showingExports,loading,failed;
+    void freeCovers(){covers.evictAll();}
     private final LruCache<String,Bitmap> covers=new LruCache<String,Bitmap>(6144){
         @Override protected int sizeOf(String key,Bitmap b){return Math.max(1,b.getByteCount()/1024);}
     };
@@ -89,9 +90,10 @@ final class Home extends LinearLayout {
         list.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
         LinearLayout header=editor.column();
         header.addView(hero(),MATCH_PARENT,WRAP_CONTENT);
+        editor.button(header,"Import .dah project",false,()->editor.pickDah(null,false));
         LinearLayout tabs=line();
         tabs.setPadding(dp(4),dp(20),0,dp(4));
-        projects=tab("Projects",false);exports=tab("Exports",true);
+        projects=tab("Projects",false);projects.setSingleLine();projects.setEllipsize(TextUtils.TruncateAt.END);exports=tab("Exports",true);
         tabs.addView(projects,new LayoutParams(0,WRAP_CONTENT,1));
         tabs.addView(exports,new LayoutParams(0,WRAP_CONTENT,1));
         View sort=new Symbol(e,0);
@@ -141,7 +143,7 @@ final class Home extends LinearLayout {
                     MeasureSpec.makeMeasureSpec(getMeasuredHeight(),MeasureSpec.EXACTLY));
             }
         };
-        panel.setBackground(box(0xff171717,24,false));
+        panel.setBackground(box(editor.palette.card,24,false));
         panel.setClipToOutline(true);
         panel.setForeground(ripple(24));
         panel.setOnClickListener(v->editor.pick(Editor.VIDEO));
@@ -153,11 +155,11 @@ final class Home extends LinearLayout {
         View plus=new Symbol(editor,1);
         plus.setBackground(box(editor.palette.fill,26,false));
         title.addView(plus,dp(46),dp(46));
-        TextView name=text("New project",25,Color.WHITE);
+        TextView name=text("New project",25,editor.palette.text);
         name.setTypeface(Typeface.create("sans-serif-medium",0));
         name.setPadding(0,dp(18),0,dp(2));
         title.addView(name,WRAP_CONTENT,WRAP_CONTENT);
-        title.addView(text("Photos & videos",14,0xffd0d0d0),WRAP_CONTENT,WRAP_CONTENT);
+        title.addView(text("Photos & videos",14,editor.palette.muted),WRAP_CONTENT,WRAP_CONTENT);
         panel.addView(title,WRAP_CONTENT,WRAP_CONTENT);
         return panel;
     }
@@ -195,6 +197,11 @@ final class Home extends LinearLayout {
         adapter.notifyDataSetChanged();
     }
 
+    boolean favorites;
+    String folder;
+    void filter(String name,boolean starred){
+        folder=name;favorites=starred;refreshProjects();
+    }
     void refreshProjects(){
         select(false);
         for(Map.Entry<String,?> entry:editor.drafts().getAll().entrySet()){
@@ -209,6 +216,9 @@ final class Home extends LinearLayout {
                 }catch(Exception unavailable){failed=true;}
             }
         }
+        items.removeIf(item->!item.recovery&&((favorites&&!Workspace.star(editor,item.project))||
+            (folder!=null&&!folder.equals(Workspace.folder(editor,item.project)))));
+        projects.setText(favorites?"★ Favorites":folder==null?"Projects":folder.isEmpty()?"Unfiled":folder);
         if(failed)editor.toast("A project could not be read. Its saved data was kept.");
         sort();
     }
@@ -248,6 +258,12 @@ final class Home extends LinearLayout {
     private void sortMenu(){
         LinearLayout content=editor.column();
         Dialog sheet=editor.panel("Sort by",content);
+        if(!showingExports){
+            editor.button(content,"All projects",folder==null&&!favorites,()->{sheet.dismiss();filter(null,false);});
+            editor.button(content,"★ Favorites",favorites,()->{sheet.dismiss();filter(null,true);});
+            editor.button(content,"Unfiled","".equals(folder),()->{sheet.dismiss();filter("",false);});
+            for(String name:Workspace.folders(editor))editor.button(content,"Folder · "+name,name.equals(folder),()->{sheet.dismiss();filter(name,false);});
+        }
         String[] options={"Most recent","Oldest first","Name (A–Z)","Longest first"};
         for(int i=0;i<options.length;i++){
             int index=i;
@@ -286,7 +302,7 @@ final class Home extends LinearLayout {
         View symbol=new Symbol(editor,showingExports?3:2);
         holder.addView(symbol,dp(76),dp(76));
         TextView title=text(loading?"Loading exports…":failed?"Library unavailable":
-            showingExports?"No exports yet":"No projects yet",19,WHITE);
+            showingExports?"No exports yet":favorites||folder!=null?"No matching projects":"No projects yet",19,WHITE);
         title.setTypeface(Typeface.create("sans-serif-medium",0));
         title.setPadding(0,dp(12),0,dp(6));
         title.setGravity(Gravity.CENTER);
@@ -294,7 +310,7 @@ final class Home extends LinearLayout {
         if(loading)return holder;
         TextView note=text(failed?"Try opening this tab again.":showingExports?
             "Videos and covers you save in Dahlia will appear here.":
-            "Start a project with one or more clips.\nYour edits save here automatically.",14,MUTED);
+            favorites||folder!=null?"Open Sort library to see all projects.":"Start a project with one or more clips.\nYour edits save here automatically.",14,MUTED);
         note.setGravity(Gravity.CENTER);
         note.setLineSpacing(dp(3),1);
         holder.addView(note);
@@ -342,13 +358,14 @@ final class Home extends LinearLayout {
             more.setBackground(ripple(24));addView(more,dp(48),dp(48));
         }
         void bind(Entry item){
-            name.setText(item.name);
+            name.setText((item.project!=null&&Workspace.star(editor,item.project)?"★ ":"")+item.name);
             boolean file=item.project==null;
             int clips=file?0:item.project.timeline.clips.size();
             String kind=file?(item.mime.startsWith("image/")?"Cover":"Video"):clips+(clips==1?" clip":" clips");
             String date=android.text.format.DateUtils.getRelativeTimeSpanString(item.modified,
                 System.currentTimeMillis(),android.text.format.DateUtils.MINUTE_IN_MILLIS).toString();
-            detail.setText(kind+"  ·  "+date);
+            String group=file?"":Workspace.folder(editor,item.project);
+            detail.setText((group.isEmpty()?"":group+" · ")+kind+"  ·  "+date);
             badge.setText(item.duration>0?String.format(Locale.US,"%d:%02d",item.duration/60000,item.duration/1000%60):kind);
             more.setVisibility(item.recovery?GONE:VISIBLE);
             if(item.recovery){

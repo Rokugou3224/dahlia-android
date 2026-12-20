@@ -5,6 +5,39 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 
 final class Palette {
+    int nearest(){
+        int best=0,score=Integer.MAX_VALUE;
+        for(int i=0;i<colors.length;i++){
+            int r=Color.red(raw)-Color.red(colors[i]),g=Color.green(raw)-Color.green(colors[i]),b=Color.blue(raw)-Color.blue(colors[i]);
+            int distance=r*r+g*g+b*b;
+            if(distance<score){score=distance;best=i;}
+        }
+        return best;
+    }
+    String alias(){return "Icon"+names[nearest()]+(light?"Light":"Dark");}
+    void syncIcon(Editor e){
+        String target=alias();
+        if(target.equals(e.lastIcon))return;
+        android.content.pm.PackageManager pm=e.getPackageManager();
+        String pkg=e.getPackageName();
+        try{
+            android.content.ComponentName chosen=new android.content.ComponentName(pkg,pkg+"."+target);
+            pm.getActivityInfo(chosen,android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS);
+            // Enable the replacement before retiring the previous launcher entry.
+            for(int pass=0;pass<2;pass++)for(String name:names)for(String tone:new String[]{"Light","Dark"}){
+                String id="Icon"+name+tone;
+                boolean on=id.equals(target);
+                if(on!=(pass==0))continue;
+                android.content.ComponentName item=new android.content.ComponentName(pkg,pkg+"."+id);
+                int state=pm.getComponentEnabledSetting(item);
+                boolean enabled=state==1 || (state==0 && id.equals("IconRoseDark"));
+                if(enabled!=on)pm.setComponentEnabledSetting(item,on?1:2,android.content.pm.PackageManager.DONT_KILL_APP);
+            }
+            e.lastIcon=target;
+        }catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException ignored){
+            android.util.Log.w("Dahlia","Launcher color unavailable");
+        }
+    }
     static final String[] modes={"System","Light","Dark","OLED","Auto Dark","Auto OLED"};
     static int resolve(int mode,int hour){
         if(mode!=4&&mode!=5)return mode;

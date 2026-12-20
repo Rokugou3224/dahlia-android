@@ -15,14 +15,15 @@ final class AudioSync {
     }
     static float rate(long drift,float previous){
         if(Math.abs(drift)<35)return 1;
-        if(Math.abs(drift)<85)return previous;
+        // Hysteresis must never continue correcting in the wrong direction after an overshoot.
+        if(Math.abs(drift)<85)return (previous-1)*drift>0?previous:1;
         return drift>0?1.025f:.975f;
     }
     static void follow(ExoPlayer side,long target,long loop,boolean force){
         float speed=side.getPlaybackParameters().speed;
         if(force || !side.getPlayWhenReady()){
             if(speed!=1)side.setPlaybackSpeed(1);
-            if(Math.abs(target-side.getCurrentPosition())>15)side.seekTo(target);
+            if(Math.abs(difference(target,side.getCurrentPosition(),loop))>15)side.seekTo(target);
             if(!side.getPlayWhenReady())side.play();
         }else if(side.isPlaying()){
             float next=rate(difference(target,side.getCurrentPosition(),loop),speed);

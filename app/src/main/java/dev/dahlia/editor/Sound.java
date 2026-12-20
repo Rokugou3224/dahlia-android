@@ -62,7 +62,7 @@ final class Sound {
     }
     void follow(Editor e,int t,boolean force){
         int local=t-at;
-        if(muted || local< -800 || local>=ms){pause();return;}
+        if(muted || local< -800 || local>=ms){release();return;}
         if(!e.player.isPlaying()){pause();return;}
         prepare(e,local);
         if(local<0){pause();return;}

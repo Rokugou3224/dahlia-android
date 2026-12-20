@@ -7,6 +7,28 @@ import android.view.*;
 import java.util.*;
 
 final class Diagnostics {
+    static String recentExits(Editor e){
+        if(Build.VERSION.SDK_INT<30)return "Exit history requires Android 11 or later.";
+        try{
+            StringBuilder out=new StringBuilder();
+            java.text.DateFormat date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.MEDIUM);
+            for(android.app.ApplicationExitInfo exit:e.getSystemService(ActivityManager.class)
+                    .getHistoricalProcessExitReasons(e.getPackageName(),0,5)){
+                String reason;
+                switch(exit.getReason()){
+                    case android.app.ApplicationExitInfo.REASON_CRASH:reason="App crash";break;
+                    case android.app.ApplicationExitInfo.REASON_CRASH_NATIVE:reason="Native crash";break;
+                    case android.app.ApplicationExitInfo.REASON_LOW_MEMORY:reason="Low memory";break;
+                    case android.app.ApplicationExitInfo.REASON_ANR:reason="App stopped responding";break;
+                    case android.app.ApplicationExitInfo.REASON_USER_REQUESTED:reason="User requested";break;
+                    case android.app.ApplicationExitInfo.REASON_SIGNALED:reason="Signal "+exit.getStatus();break;
+                    default:reason="Android reason "+exit.getReason();
+                }
+                out.append(date.format(new Date(exit.getTimestamp()))).append(" · ").append(reason).append("\n");
+            }
+            return out.length()==0?"No recent exits reported.":out.toString().trim();
+        }catch(RuntimeException ex){return "Exit history unavailable.";}
+    }
     private static boolean launched;
     private static final Map<String,Stats> samples=new LinkedHashMap<>();
     static class Stats {
@@ -73,8 +95,9 @@ final class Diagnostics {
         p.note("Latest time in ms for each completed task this process. First draw measures when drawing begins, excluding time before process startup. A preloaded process can inflate launch time.");
         p.section("Launch & load times");p.note(times);
         p.section("Device now");p.note(info);
+        p.section("Recent exits · local only");p.note(recentExits(e));
         String report="Dahlia "+p.version()+" · Session diagnostics\n"+times+"\n\n"+info;
-        p.note("Only these readings and the app version are shared when you choose a destination.");
+        p.note("Sharing includes timings, device readings and the app version. Exit history stays on this phone.");
         e.button(p.content,"Refresh readings",true,()->show(p));
         e.button(p.content,"Share diagnostics",false,()->e.startActivity(Intent.createChooser(
             new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"Share diagnostics")));

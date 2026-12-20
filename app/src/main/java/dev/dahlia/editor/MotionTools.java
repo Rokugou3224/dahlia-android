@@ -25,7 +25,7 @@ final class MotionTools {
             int start=c.from+(int)((long)span*k/n),end=c.from+(int)((long)span*(k+1)/n);
             Timeline.Clip piece=c.region(start,end);
             if((end-start)/rate<80)throw new IllegalArgumentException("Use a longer clip or slower curve.");
-            pieces.add(piece.with(rate,c.rotation,c.mute,c.fill,piece.fadeIn,piece.fadeOut));
+            pieces.add(piece.with(rate,c.rotation,c.mute,c.fill,k==0?c.fadeIn:0,k==n-1?c.fadeOut:0));
         }
         return pieces;
     }
@@ -101,8 +101,12 @@ final class MotionTools {
         List<Timeline.Clip> list=new ArrayList<>(t.clips);list.remove(i);
         if(src>c.from&&c.local(src-c.from)>=40)list.add(i++,c.region(c.from,src));
         else src=c.from;
-        list.add(i++,new Timeline.Clip(path,0,2000,"image/png",1,c.rotation,false,c.fill,0,0,c.shiftX,c.shiftY,false,c.look));
-        if(src<c.to)list.add(i,c.region(src,c.to));
+        boolean opening=src==c.from;
+        Look settled=c.look.motion(0,500);
+        list.add(i++,new Timeline.Clip(path,0,2000,"image/png",1,c.rotation,false,c.fill,
+            opening?c.fadeIn:0,0,c.shiftX,c.shiftY,false,opening?c.look:settled));
+        if(src<c.to)list.add(i,new Timeline.Clip(c.uri,src,c.to,c.mime,c.speed,c.rotation,c.mute,
+            c.fill,0,c.fadeOut,c.shiftX,c.shiftY,c.followPitch,settled));
         return new Timeline(list);
     }
     static Bitmap frame(Editor e,Timeline.Clip clip,int src,int max)throws Exception{
@@ -116,18 +120,25 @@ final class MotionTools {
         Timeline.Clip clip=t.clips.get(t.index(pos));
         e.toast("Capturing frame…");
         e.io.execute(()->{
+            File pending=null;
             try{
                 Bitmap b=frame(e,clip,t.sourceTime(pos),2160);
                 if(b==null)throw new IOException();
-                File f=File.createTempFile("freeze-", ".png",e.getFilesDir());
-                try(OutputStream out=new FileOutputStream(f)){
-                    if(!b.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException();
+                try{
+                    pending=File.createTempFile("freeze-", ".png",e.getFilesDir());
+                    try(OutputStream out=new FileOutputStream(pending)){
+                        if(!b.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException();
+                    }
                 }finally{b.recycle();}
-                Timeline next=freeze(t,pos,Uri.fromFile(f).toString());
-                e.main.post(()->{
+                File file=pending;
+                Timeline next=freeze(t,pos,Uri.fromFile(file).toString());
+                if(e.main.post(()->{
                     if(!e.isDestroyed()&&e.draft!=null&&e.draft.timeline==t)e.change(next,pos);
-                });
-            }catch(Exception ex){e.main.post(()->e.toast("Could not capture this frame."));}
+                    else file.delete();
+                }))pending=null;
+            }catch(Exception ex){
+                e.main.post(()->{if(!e.isDestroyed()&&e.draft!=null&&e.draft.timeline==t)e.toast("Could not capture this frame.");});
+            }finally{if(pending!=null)pending.delete();}
         });
     }
 }

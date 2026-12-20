@@ -10,7 +10,7 @@ import java.util.*;
 
 /** Project time is always under the fixed playhead. Only visible tiles are requested. */
 final class Filmstrip extends SeekBar {
-    static final int VIDEO=-1, AUDIO=-2, OVERLAY=-3;
+    static final int VIDEO=-1, AUDIO=-2;
     final Editor e;
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     final ScaleGestureDetector zoom;
@@ -36,6 +36,17 @@ final class Filmstrip extends SeekBar {
         c.drawRoundRect(left+dp,top+dp,right-dp,bottom-dp,4*dp,4*dp,p);
         p.setStyle(Paint.Style.FILL);
     }
+    private void handles(Canvas c,float a,float top,float b,float bottom){
+        highlight(c,a,top,b,bottom);
+        float w=Math.min(14*dp,(b-a)*.28f),mid=(top+bottom)/2;
+        if(w<=0)return;
+        for(int i=0;i<2;i++){
+            float x=i==0?a:b-w;
+            fill(c,x,top,x+w,bottom,e.palette.accent,3);
+            fill(c,x+w*.4f,mid-6*dp,x+w*.6f,mid+6*dp,e.palette.base,1);
+        }
+    }
+    int prevIn;
     Timeline timeline;
     Wave wave;
     Layer[] layers;
@@ -55,6 +66,7 @@ final class Filmstrip extends SeekBar {
             android.animation.ValueAnimator old=glide;
             glide=null;
             old.cancel();
+            if(!stopped && e.strip==this)e.finishScrub();
         }
     }
     static int glideMs(float speedDp){
@@ -72,26 +84,31 @@ final class Filmstrip extends SeekBar {
             if(stopped || e.strip!=this){stopGlide();return;}
             int t=(int)a.getAnimatedValue();
             if(a.getAnimatedFraction()>=1)t=snap(t);
-            if(t!=getProgress())e.seek(t);
+            if(t!=getProgress())e.scrub(t);
         });
         glide.addListener(new android.animation.AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(android.animation.Animator a){
-                if(glide==a){glide=null;e.persist();}
+                if(glide==a){glide=null;e.finishScrub();e.persist();}
             }
         });
         glide.start();
     }
     int snap(int t){
-        if(!e.enabled("Snap to cuts and markers"))return t;
+        boolean markers=e.enabled("Snap to cuts and markers");
         int closest=-1;
         float best=5*dp;
-        for(int v:timeline.offsets){
+        if(markers)for(int v:timeline.offsets){
             float distance=Math.abs(t-v)*unit;
             if(distance<best){closest=v;best=distance;}
         }
-        for(int v:e.draft.markers){
+        if(markers)for(int v:e.draft.markers){
             float distance=Math.abs(t-v)*unit;
             if(v<=getMax() && distance<best){closest=v;best=distance;}
+        }
+        if(e.draft.mix.snap)for(Integer beat:new Integer[]{e.draft.mix.beats.floor(t),e.draft.mix.beats.ceiling(t)}){
+            if(beat==null||beat>getMax())continue;
+            float distance=Math.abs(t-beat)*unit;
+            if(distance<best){closest=beat;best=distance;}
         }
         if(closest>=0 && latched!=closest)e.pulse();
         latched=closest;return closest<0?t:closest;
@@ -126,7 +143,7 @@ final class Filmstrip extends SeekBar {
         float left=x(l.start),right=x(Math.min(l.end,getMax()));
         if(downX<left-10*dp || downX>right+10*dp || left>=right)return;
         selectedClip=-1;selected=moving=l;dragEnd=getMax();
-        prevStart=l.start;prevEnd=l.end;
+        prevStart=l.start;prevEnd=l.end;prevIn=l.sourceIn;
         float grip=Math.min(20*dp,(right-left)*.35f);
         edge=downX<=left+grip?-1:downX>=right-grip?1:0;
         e.pulse();
@@ -135,7 +152,11 @@ final class Filmstrip extends SeekBar {
     private void moveLayer(float cursor){
         int last=Math.min(dragEnd,prevEnd);
         int delta=Math.round((cursor-downX)/unit);
-        if(edge<0)moving.start=Math.max(0,Math.min(last-1,snap(prevStart+delta)));
+        if((moving==layers[2]||moving==layers[Layer.SECOND])&&moving.videoMs>0&&edge!=0){
+            moving.start=prevStart;moving.end=prevEnd;moving.sourceIn=prevIn;
+            if(edge<0)moving.trimStart(snap(freeTime((long)prevStart+delta)));
+            else moving.trimEnd(snap(freeTime((long)last+delta)));
+        }else if(edge<0)moving.start=Math.max(0,Math.min(last-1,snap(prevStart+delta)));
         else if(edge>0)moving.end=Math.max(prevStart+1,snap(freeTime((long)last+delta)));
         else {
             int target=snap(freeTime((long)prevStart+delta));
@@ -158,7 +179,7 @@ final class Filmstrip extends SeekBar {
             audioDrag=null;invalidate();
         }
         if(moving==null)return;
-        moving.start=prevStart;moving.end=prevEnd;moving=null;
+        moving.start=prevStart;moving.end=prevEnd;moving.sourceIn=prevIn;moving=null;
         e.stage.refresh();invalidate();
     }
     final int[] lanes=new int[Layer.COUNT+6];
@@ -187,18 +208,55 @@ final class Filmstrip extends SeekBar {
     int timeAt(float x){return clampTime(getProgress()+(x-getWidth()/2f)/unit);}
     int clampTime(double t){return (int)Math.min(getMax(),Math.max(0,Math.round(t)));}
     float x(int t){return getWidth()/2f+(t-getProgress())*unit;}
-    void rows(){
+    final java.util.HashSet<Integer> folded=new java.util.HashSet<>();
+    // Sound indices shift after a deletion. Remember the sound, not the old lane number.
+    final java.util.Set<Sound> foldedSounds=new java.util.HashSet<>();
+    boolean collapsed(int id){
+        return id<=-10?foldedSounds.contains(e.draft.sounds.get(-10-id)):folded.contains(id);
+    }
+    void collapse(int id,boolean hide){
+        if(id<=-10){
+            Sound s=e.draft.sounds.get(-10-id);
+            if(hide)foldedSounds.add(s);else foldedSounds.remove(s);
+        }else if(hide)folded.add(id);else folded.remove(id);
+    }
+    void tracks(){
+        e.pause();
+        android.widget.LinearLayout page=e.column();android.app.Dialog d=e.panel("Timeline tracks",page);
+        e.label(page,"Checked tracks appear on the timeline. Collapsing a track keeps it in playback and export.",14,70);
+        rows(true);
+        int[] active=java.util.Arrays.copyOf(lanes,count);rows();
+        for(int i=1;i<active.length;i++){
+            int id=active[i];
+            String label=id==AUDIO?"Audio":id<=-10?"Audio "+(-9-id):id==2?"Video overlay":id==Layer.SECOND?"Video overlay 2":StackTools.name(id);
+            QuickEdits.check(e,page,label,!collapsed(id)).setOnCheckedChangeListener((v,on)->{
+                collapse(id,!on);scroll=0;invalidate();
+            });
+        }
+        e.button(page,"Show all",false,()->{folded.clear();foldedSounds.clear();scroll=0;invalidate();d.dismiss();});
+        d.show();
+    }
+    void rows(){rows(false);}
+    void rows(boolean showAll){
         count=0;
         lanes[count++]=VIDEO;
-        if(layers[0]==null && layers[2]==null)lanes[count++]=OVERLAY;
         if(layers[2]!=null)lanes[count++]=2;
+        if(layers[Layer.SECOND]!=null)lanes[count++]=Layer.SECOND;
         if(layers[0]!=null)lanes[count++]=0;
-        for(int i:new int[]{4,6})if(layers[i]!=null)lanes[count++]=i;
+        for(int i=4;i<=6;i+=2)if(layers[i]!=null)lanes[count++]=i;
         lanes[count++]=AUDIO;
         for(int i=0;i<e.draft.sounds.size();i++)lanes[count++]=-10-i;
-        lanes[count++]=1;
+        if(layers[1]!=null)lanes[count++]=1;
         for(int i:Layer.TEXT_SLOTS)if(i!=1 && i<layers.length && layers[i]!=null)lanes[count++]=i;
-        lanes[count++]=3;
+        if(layers[3]!=null)lanes[count++]=3;
+        for(int j=StackTools.FIRST;j<=StackTools.ADJ;j++)if(layers[j]!=null)lanes[count++]=j;
+        if(!foldedSounds.isEmpty())foldedSounds.retainAll(e.draft.sounds);
+        if(!folded.isEmpty())folded.removeIf(i->i>=0&&layers[i]==null);
+        if(!showAll&&(!folded.isEmpty()||!foldedSounds.isEmpty())){
+            int kept=1;
+            for(int i=1;i<count;i++)if(!collapsed(lanes[i]))lanes[kept++]=lanes[i];
+            count=kept;
+        }
         ruler=Math.min(dp*28,getHeight()*.15f);
         rowH=Math.max(32*dp,(getHeight()-ruler)/(count+.55f));
         mainH=rowH*1.55f;scroll=Math.min(scroll,maxScroll());
@@ -231,7 +289,7 @@ final class Filmstrip extends SeekBar {
                     && Math.abs(xpos-downX)>Math.max(slop,Math.abs(y-downY))){
                     rows();
                     int laneIndex=1+(int)Math.floor((downY+scroll-ruler-mainH)/rowH);
-                    if(downY>=ruler+mainH && laneIndex>0 && laneIndex<count && lanes[laneIndex]<=-10){
+                    if(downY>=ruler+mainH && laneIndex>0 && laneIndex<count && (lanes[laneIndex]<=-10 || (lanes[laneIndex]>=0 && selected!=null && layers[lanes[laneIndex]]==selected))){
                         removeCallbacks(hold);beginLayerDrag();
                     }
                 }
@@ -247,7 +305,7 @@ final class Filmstrip extends SeekBar {
                     if(dragging){
                         if(maxScroll()>0 && Math.abs(y-downY)>Math.abs(xpos-downX))vertical=true;
                         if(vertical){scroll=LayoutMath.clamp(downScroll+downY-y,0,maxScroll());invalidate();}
-                        else e.seek(snap(clampTime(origin+(downX-xpos)/unit)));
+                        else e.scrub(snap(clampTime(origin+(downX-xpos)/unit)));
                     }
                 }
                 break;
@@ -278,7 +336,7 @@ final class Filmstrip extends SeekBar {
                 }
                 if(ev.getActionMasked()==MotionEvent.ACTION_CANCEL)cancelMove();
                 if(audioDrag!=null){dragging=true;audioDrag.fitFades();audioDrag.release();audioDrag=null;invalidate();}
-                if(moving!=null){dragging=true;moving=null;invalidate();}
+                if(moving!=null){dragging=true;if((moving==layers[2]||moving==layers[Layer.SECOND]))e.alignOverlay();moving=null;invalidate();}
                 getParent().requestDisallowInterceptTouchEvent(false);
                 if(ev.getActionMasked()==MotionEvent.ACTION_UP && !pinching && !dragging && !caught){
                     rows();
@@ -289,23 +347,30 @@ final class Filmstrip extends SeekBar {
                         e.seek(ms);
                     }else{
                         int row=y<ruler+mainH?0:1+(int)((y+scroll-ruler-mainH)/rowH);
-                        int lane=lanes[Math.max(0,Math.min(count-1,row))];
+                        int lane=row>=count?Integer.MIN_VALUE:lanes[Math.max(0,row)];
+                        Object prior=selected;
+                        if(lane==Integer.MIN_VALUE){selected=null;selectedClip=-1;invalidate();return true;}
                         selectedClip=-1;selected=null;
-                        if(lane<=-10)selected=e.draft.sounds.get(-10-lane);
-                        else if(lane>=0)selected=layers[lane];
+                        if(lane<=-10){
+                            Sound s=e.draft.sounds.get(-10-lane);
+                            if(xpos>=x(s.at)&&xpos<=x(s.at+s.ms))selected=s;
+                        }else if(lane>=0){
+                            Layer l=layers[lane];
+                            if(l!=null&&xpos>=x(l.start)&&xpos<=x(Math.min(getMax(),l.end)))selected=l;
+                        }
                         else if(lane==AUDIO)selected=e.song;
                         else if(lane==VIDEO&&xpos>=x(0)&&xpos<x(timeline.total))selectedClip=timeline.index(ms);
                         invalidate();
                         if(lane==VIDEO && xpos>=x(timeline.total) && xpos<x(timeline.total)+48*dp)e.pick(Editor.ADD);
-                        else if(lane<=-10)e.soundPanel(-10-lane);
+                        else if(lane<=-10){if(selected!=null&&selected==prior)e.soundPanel(-10-lane);}
                         else if(lane==AUDIO)e.audioPanel();
-                        else if(lane==OVERLAY)e.layersPanel();
                         else if(lane==VIDEO){e.seek(ms);if(selectedClip>=0)e.studio.clipTools();}
-                        else {if(layers[lane]!=null)e.seek(ms);e.editLayer(lane);}
+                        else if(selected!=null&&selected==prior)e.editLayer(lane);
                     }
                 }
                 e.persist();
                 if(speed!=0)coast(speed);
+                if(glide==null)e.finishScrub();
                 break;
         }
         return true;
@@ -334,6 +399,9 @@ final class Filmstrip extends SeekBar {
             p.setTextAlign(Paint.Align.LEFT);
             if(t+step/2<=getMax())c.drawCircle(a+step*unit/2,ruler*.42f,1.15f*dp,p);
         }
+        p.setColor(e.palette.light?0xff007873:0xff57e6d4);
+        for(int ms:e.draft.mix.beats.subSet(timeAt(0),true,timeAt(getWidth()),true))
+            c.drawCircle(x(ms),ruler-4*dp,3*dp,p);
         for(int ms:e.draft.markers.subSet(timeAt(0),true,timeAt(getWidth()),true)){
             float a=x(ms),b=ruler-3*dp;
             diamond.reset();diamond.moveTo(a,b-5*dp);diamond.lineTo(a+5*dp,b);
@@ -375,6 +443,18 @@ final class Filmstrip extends SeekBar {
         c.drawBitmap(b,null,new RectF(x,t,x+w,t+bh),p);
         c.restore();
     }
+    private void diamonds(Canvas c,Keys keys,float a,float b,float bottom){
+        if(!keys.active())return;
+        p.setStyle(Paint.Style.FILL);
+        for(int tick:keys.points.keySet()){
+            float x=a+(b-a)*(tick/1000f);
+            if(x<-6*dp||x>getWidth()+6*dp)continue;
+            c.save();c.translate(x,bottom-6*dp);c.rotate(45);
+            p.setColor(0xcc281e29);c.drawRect(-4*dp,-4*dp,4*dp,4*dp,p);
+            p.setColor(e.palette.accent);c.drawRect(-3*dp,-3*dp,3*dp,3*dp,p);
+            c.restore();
+        }
+    }
     private void video(Canvas c,float top,float bottom){
         if(x(0)>90*dp)text(c,"Main video",12*dp,(top+bottom)/2,e.palette.muted,12);
         float cell=dp*44;
@@ -403,6 +483,7 @@ final class Filmstrip extends SeekBar {
                 fill(c,tag-2*dp,bottom-19*dp,tag+74*dp,bottom,0xb0000000,3);
                 text(c,(clip.mute?"Mute ":"")+(clip.speed!=1?clip.speed+"×":""),tag,bottom-10*dp,Color.WHITE,10);
             }
+            diamonds(c,clip.look.keys,a,b,bottom);
             if(i==source)fill(c,a,top,b,bottom,0x99ffffff,3);
             if(source>=0 && i==destination)fill(c,a,top,b,bottom,0x889f78ff,3);
             c.restore();
@@ -469,10 +550,10 @@ final class Filmstrip extends SeekBar {
                 }
             }
             text(c,"Audio "+(-9-id)+(s.muted?"   Muted":"   "+s.volume+"%"),Math.max(left,0)+8*dp,mid,e.palette.light?0xff003d35:Color.WHITE,12);
-            c.restore();if(selected==s)highlight(c,left,top,right,bottom);return;
+            c.restore();if(selected==s)handles(c,left,top,right,bottom);return;
         }
         Layer l=id<0?null:layers[id];
-        String name=id==OVERLAY?"Overlay":id==AUDIO?"Audio":Layer.picture(id)?"Image":id==2?"Video overlay":Layer.text(id)?"Text":"Sticker";
+        String name=id==Layer.SECOND?"Video overlay 2":id>=StackTools.FIRST?StackTools.name(id):id==AUDIO?"Audio":Layer.picture(id)?"Image":id==2?"Video overlay":Layer.text(id)?"Text":"Sticker";
         if(l==null){
             text(c,"＋   "+name,12*dp,mid,e.palette.muted,12);return;
         }
@@ -491,7 +572,8 @@ final class Filmstrip extends SeekBar {
         }
         text(c,(l.hidden?"Hidden  ":"")+(l.locked?"🔒 ":"")+(Layer.text(id)?e.draft.content(id):id==3?e.draft.sticker:name),left+4*dp,mid,e.palette.text,12);
         fill(c,a,top,a+3*dp,bottom,e.palette.light?e.palette.muted:0xafffffff,1);
-        if(l==selected)highlight(c,a,top,b,bottom);
+        diamonds(c,l.keys,a,b,bottom);
+        if(l==selected){if(l.locked)highlight(c,a,top,b,bottom);else handles(c,a,top,b,bottom);}
         if(l==moving){
             fill(c,a,top,a+7*dp,bottom,e.palette.marker,2);
             fill(c,b-7*dp,top,b,bottom,e.palette.marker,2);
@@ -508,10 +590,16 @@ final class Filmstrip extends SeekBar {
         for(int i=0;i<count;i++){
             if(i==1){c.save();c.clipRect(0,y,getWidth(),getHeight());y-=scroll;}
             float h=i==0?mainH:rowH;
-            if(i==0)video(c,y,y+h-4*dp);else lane(c,lanes[i],y,y+h-4*dp);
+            if(i==0)video(c,y,y+h-4*dp);
+            else if(y>=getHeight())break;
+            else if(y+h>ruler+mainH)lane(c,lanes[i],y,y+h-4*dp);
             y+=h;
         }
-        c.restore();
+        if(count>1)c.restore();
+        for(int beat:e.draft.mix.beats.subSet(timeAt(0),true,timeAt(getWidth()),true)){
+            float line=x(beat);
+            fill(c,line-dp*.65f,ruler,line+dp*.65f,getHeight(),e.palette.light?0x99007372:0x9957e6d4,0);
+        }
         if(maxScroll()>1){
             float h=getHeight()-ruler-mainH;
             float t=ruler+mainH+scroll/(maxScroll()+h)*h;

@@ -53,6 +53,6 @@ final class FadeControl extends SeekBar {
         paint.setTypeface(Typeface.DEFAULT);paint.setTextSize(13*dp);
         c.drawText(value,w/2,39*dp,paint);
         paint.setColor(0x55ffffff);c.drawRoundRect(9*dp,h-12*dp,w-9*dp,h-10*dp,dp,dp,paint);
-        paint.setColor(Bloom.PINK);c.drawCircle(x,h-11*dp,5*dp,paint);
+        paint.setColor(((Editor)getContext()).palette.accent);c.drawCircle(x,h-11*dp,5*dp,paint);
     }
 }

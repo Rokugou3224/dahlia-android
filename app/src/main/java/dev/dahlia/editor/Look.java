@@ -6,6 +6,9 @@ import org.json.JSONArray;
 /** Color settings use slider units. Translation is normalized for Media3. */
 final class Look {
     static final String[] labels={"Brightness","Contrast","Saturation","Temperature","Hue","Fade","Exposure","Tint","Blacks","Whites","Red","Green","Blue","Shadow tone","Light tone"};
+    final Keys keys;
+    final VideoBlur blur;
+    Look withBlur(VideoBlur b){return new Look(zoom,values,entrance,ms,shadowHue,lightHue,keys,b);}
     final float zoom;
     final int shadowHue,lightHue;
     private final int[] values;
@@ -14,15 +17,21 @@ final class Look {
     final int entrance,ms;
     Look(float z,int[] v){this(z,v,0,500,210,38);}
     private Look(float z,int[] v,int type,int duration,int shadows,int lights){
+        this(z,v,type,duration,shadows,lights,Keys.EMPTY,VideoBlur.OFF);
+    }
+    Look withKeys(Keys k){return new Look(zoom,values,entrance,ms,shadowHue,lightHue,k,blur);}
+    private Look(float z,int[] v,int type,int duration,int shadows,int lights,Keys keys,VideoBlur b){
+        blur=b;
+        this.keys=keys;
         shadowHue=Math.max(0,Math.min(359,shadows));lightHue=Math.max(0,Math.min(359,lights));
         zoom=LayoutMath.clamp(z,1,6);
         values=java.util.Arrays.copyOf(v,labels.length);
         entrance=type>=0&&type<entrances.length?type:0;
         ms=Math.max(100,Math.min(3000,duration));
     }
-    Look motion(int type,int duration){return new Look(zoom,values,type,duration,shadowHue,lightHue);}
-    Look colors(int[] v){return new Look(zoom,v,entrance,ms,shadowHue,lightHue);}
-    Look tones(int shadows,int lights){return new Look(zoom,values,entrance,ms,shadows,lights);}
+    Look motion(int type,int duration){return new Look(zoom,values,type,duration,shadowHue,lightHue,keys,blur);}
+    Look colors(int[] v){return new Look(zoom,v,entrance,ms,shadowHue,lightHue,keys,blur);}
+    Look tones(int shadows,int lights){return new Look(zoom,values,entrance,ms,shadows,lights,keys,blur);}
     float remaining(long local,int length){
         if(entrance==0||length<=1)return 0;
         float t=1-LayoutMath.clamp(local/(float)Math.max(1,Math.min(ms,length-1)),0,1);
@@ -37,19 +46,21 @@ final class Look {
     float y(float base,float r){return entrance==2?base+r*(1+zoom/2-base):base;}
 
     int value(int i){return values[i];}
-    Look zoom(float z){return new Look(z,values,entrance,ms,shadowHue,lightHue);}
+    Look zoom(float z){return new Look(z,values,entrance,ms,shadowHue,lightHue,keys,blur);}
     boolean graded(){for(int v:values)if(v!=0)return true;return false;}
     JSONArray data() throws org.json.JSONException{
         JSONArray a=new JSONArray().put(zoom);
         for(int v:values)a.put(v);
-        if(entrance!=0||values[13]!=0||values[14]!=0)a.put(entrance).put(ms).put(shadowHue).put(lightHue);
+        if(blur.enabled()||keys.active()||entrance!=0||values[13]!=0||values[14]!=0)a.put(entrance).put(ms).put(shadowHue).put(lightHue);
+        if(keys.active()||blur.enabled())a.put(keys.data());
+        if(blur.enabled())a.put(blur.data());
         return a;
     }
     static Look read(JSONArray a){
         if(a==null)return DEFAULT;
         int[] v=new int[labels.length];
         for(int i=0;i<v.length;i++)v[i]=Math.max(i==5||i>=13?0:-100,Math.min(100,a.optInt(i+1)));
-        return new Look((float)a.optDouble(0,1),v,a.optInt(labels.length+1),a.optInt(labels.length+2,500),a.optInt(labels.length+3,210),a.optInt(labels.length+4,38));
+        return new Look((float)a.optDouble(0,1),v,a.optInt(labels.length+1),a.optInt(labels.length+2,500),a.optInt(labels.length+3,210),a.optInt(labels.length+4,38),Keys.read(a.optJSONArray(labels.length+5)),VideoBlur.read(a.optJSONArray(labels.length+6)));
     }
     ColorMatrix matrix(){
         ColorMatrix m=new ColorMatrix();m.setSaturation(1+values[2]/100f);

@@ -19,10 +19,15 @@ final class Tone extends BaseAudioProcessor {
     Tone(int mode){this.mode=mode;}
     static int valid(int mode){return mode>=0 && mode<names.length?mode:0;}
     static ExoPlayer player(Context context,int mode){
-        if(mode==0)return new ExoPlayer.Builder(context).build();
+        return player(context,mode,null);
+    }
+    static ExoPlayer player(Context context,int mode,MusicMix mix){
+        if(mode==0&&(mix==null||!mix.eq()))return new ExoPlayer.Builder(context).build();
         return new ExoPlayer.Builder(context,new DefaultRenderersFactory(context){
             @Override protected AudioSink buildAudioSink(Context c,boolean floats,boolean params){
-                return new DefaultAudioSink.Builder(c).setAudioProcessors(new AudioProcessor[]{new Tone(mode)}).build();
+                List<AudioProcessor> filters=chain(new java.util.ArrayList<>(),mode);
+                if(mix!=null&&mix.eq())filters.add(new MusicMix.Processor(mix,null));
+                return new DefaultAudioSink.Builder(c).setAudioProcessors(filters.toArray(new AudioProcessor[0])).build();
             }
         }).build();
     }

@@ -7,7 +7,7 @@ import org.json.*;
 import java.util.*;
 
 final class Draft {
-    String id=UUID.randomUUID().toString(), name="Untitled", image="", title="", audio="", pip="";
+    String id=UUID.randomUUID().toString(), name="Untitled", image="", title="", audio="", pip="",pip2="";
     String sticker="";
     int resolution,bitrate,fps,sourceWidth,sourceHeight;
     final List<Sound> sounds=new ArrayList<>();
@@ -18,6 +18,7 @@ final class Draft {
         if(slot==0)image=value;else if(slot==1)title=value;else extra[slot-4]=value;
     }
     final TreeSet<Integer> markers=new TreeSet<>();
+    final MusicMix mix=new MusicMix();
     int musicFilter,originalFilter;
     int width,height,original=100,music=55,cursor;
     long updated;
@@ -28,7 +29,9 @@ final class Draft {
         for(Sound s:sounds)length=Math.max(length,(int)Math.min(Integer.MAX_VALUE-1L,(long)s.at+s.ms));
         for(int i=0;i<layers.length;i++){
             Layer l=live!=null&&i<live.length?live[i]:null;
-            int end=l!=null?l.end:live==null&&layers[i]!=null?layers[i].optInt("end"):0;
+            // Image decoding can still be pending (or require relinking) during a rebuild.
+            boolean stored=live==null || (Layer.picture(i)&&!content(i).isEmpty());
+            int end=l!=null?l.end:stored&&layers[i]!=null?layers[i].optInt("end"):0;
             if(end!=Integer.MAX_VALUE)length=Math.max(length,end);
             else{
                 int start=l!=null?l.start:layers[i].optInt("start");
@@ -78,7 +81,7 @@ final class Draft {
         d.cursor=j.getInt("cursor");d.original=j.getInt("original");d.music=j.getInt("music");
         d.image=j.optString("image");d.title=j.optString("title");
         d.musicFilter=Tone.valid(j.optInt("musicFilter"));d.originalFilter=Tone.valid(j.optInt("originalFilter"));
-        d.audio=j.optString("audio");d.musicSpan=j.optInt("musicSpan");d.pip=j.optString("pip");
+        d.audio=j.optString("audio");d.musicSpan=j.optInt("musicSpan");d.pip=j.optString("pip");d.pip2=j.optString("pip2");
         List<Timeline.Clip> clips=new ArrayList<>();
         JSONArray a=j.getJSONArray("clips");
         for(int i=0;i<a.length();i++){
@@ -90,6 +93,7 @@ final class Draft {
         for(int i=0;i<d.layers.length;i++)d.layers[i]=j.optJSONObject("layer"+i);
         d.sticker=j.optString("sticker");
         d.resolution=j.optInt("resolution",0);
+        d.mix.read(j.optJSONObject("mix"));
         JSONArray m=j.optJSONArray("markers");
         if(m!=null)for(int i=0;i<m.length();i++)d.markers.add(m.getInt(i));
         d.bitrate=j.optInt("bitrate");d.fps=j.optInt("fps");
@@ -104,12 +108,12 @@ final class Draft {
         JSONObject j=new JSONObject();
         j.put("name",name).put("updated",updated).put("width",width).put("height",height)
             .put("cursor",cursor).put("original",original).put("music",music)
-            .put("musicFilter",musicFilter).put("originalFilter",originalFilter).put("image",image).put("title",title).put("musicSpan",musicSpan).put("audio",audio).put("pip",pip);
+            .put("musicFilter",musicFilter).put("originalFilter",originalFilter).put("image",image).put("title",title).put("musicSpan",musicSpan).put("audio",audio).put("pip",pip).put("pip2",pip2.isEmpty()?null:pip2);
         JSONArray a=new JSONArray();
         for(Timeline.Clip c:timeline.clips)a.put(new JSONArray().put(c.uri).put(c.from).put(c.to).put(c.mime).put(c.speed).put(c.rotation).put(c.mute).put(c.fill).put(c.fadeIn).put(c.fadeOut).put(c.shiftX).put(c.shiftY).put(c.followPitch).put(c.look.data()));
         j.put("clips",a);
         for(int i=0;i<layers.length;i++)j.put("layer"+i,layers[i]);
-        j.put("sticker",sticker).put("resolution",resolution).put("markers",new JSONArray(markers));
+        j.put("mix",mix.data()).put("sticker",sticker).put("resolution",resolution).put("markers",new JSONArray(markers));
         for(int i=0;i<extra.length;i++)j.put("extra"+i,extra[i]);
         JSONArray tracks=new JSONArray();
         for(Sound s:sounds)tracks.put(s.json());

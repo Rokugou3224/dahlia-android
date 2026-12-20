@@ -21,6 +21,127 @@ import java.util.concurrent.Executors;
 import static android.view.ViewGroup.LayoutParams.*;
 
 public class Editor extends Activity {
+    void videoBlur(int index){
+        Timeline.Clip clip=draft.timeline.clips.get(index);
+        VideoBlur old=clip.look.blur;
+        int[] values={old.mode,old.enabled()?old.strength:75,old.angle};
+        LinearLayout content=column();
+        Dialog dialog=panel("Motion blur",content);
+        label(content,"WORK IN PROGRESS · Motion blur can cause severe preview lag.",16,72).setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        LinearLayout modes=row(content);
+        TextView note=label(content,"",14,56);
+        slider(content,"Strength",values[1],0,v->values[1]=v);
+        LinearLayout direction=column();content.addView(direction);
+        TextView degrees=label(direction,"Angle   "+old.angle+"°",15,32);
+        SeekBar angle=new SeekBar(this);angle.setMax(180);angle.setProgress(old.angle);
+        angle.setContentDescription("Blur direction in degrees");direction.addView(angle,MATCH_PARENT,dp(48));
+        listen(angle,v->{values[2]=v;degrees.setText("Angle   "+v+"°");});
+        if(clip.fast())label(content,"Above 8× speed, blur appears in the exported video only.",14,48);
+        String[] names={"Off","Auto","Directional"};
+        for(String name:names)button(modes,name,false,()->{});
+        Runnable refresh=()->{
+            for(int i=0;i<3;i++)((TextView)modes.getChildAt(i)).setText((i==values[0]?"✓ ":"")+names[i]);
+            direction.setVisibility(values[0]==2?View.VISIBLE:View.GONE);
+            note.setText(values[0]==1?"Press Done and play the clip. Try 100% for fast motion. Auto needs consecutive frames.":
+                values[0]==2?"Blur the entire frame along an angle. 0° is horizontal and 90° is vertical.":
+                "Choose Auto or Directional to enable blur on this clip.");
+        };
+        for(int i=0;i<3;i++){
+            int m=i;modes.getChildAt(m).setOnClickListener(v->{values[0]=m;refresh.run();});
+        }
+        refresh.run();
+        dialog.findViewById(android.R.id.button1).setOnClickListener(v->{
+            dialog.dismiss();
+            if(draft==null||index>=draft.timeline.clips.size()||draft.timeline.clips.get(index)!=clip)return;
+            VideoBlur next=values[0]==0||values[1]==0?VideoBlur.OFF:new VideoBlur(values[0],values[1],values[2]);
+            if(old.mode!=next.mode||old.strength!=next.strength||old.angle!=next.angle)
+                replace(index,clip.styled(clip.look.withBlur(next)));
+        });
+        dialog.show();
+    }
+    void layerMotion(Layer l){
+        LinearLayout content=column();
+        Dialog dialog=panel("Blur and mask",content);
+        label(content,"WORK IN PROGRESS · Motion blur can cause severe preview lag.",16,72).setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        label(content,"Blur follows keyframed position, rotation and scale. 100% samples the previous 40 ms.",14,44);
+        slider(content,"Motion blur",l.blur,0,v->{l.blur=v;stage.refresh();});
+        label(content,"Mask size changes from start to end across the layer. Match both values for a fixed mask.",14,48);
+        LinearLayout row=row(content);
+        for(int i=0;i<Layer.MASKS.length;i++){
+            if(i==3)row=row(content);
+            int mode=i;
+            button(row,Layer.MASKS[i],i==l.mask,()->{
+                l.mask=mode;dialog.dismiss();layerMotion(l);
+            });
+        }
+        if(l.mask!=0){
+            slider(content,"Opening size",l.opening,0,v->{l.opening=v;stage.refresh();});
+            slider(content,"Closing size",l.closing,0,v->{l.closing=v;stage.refresh();});
+            button(content,"Reverse mask",false,()->{
+                int value=l.opening;l.opening=l.closing;l.closing=value;
+                dialog.dismiss();layerMotion(l);
+            });
+        }
+        button(content,"Reset blur and mask",false,()->{
+            l.blur=l.mask=l.opening=0;l.closing=100;dialog.dismiss();
+        });
+        dialog.setOnDismissListener(x->{if(stage!=null)update();});
+        dialog.show();
+    }
+    String dahId;
+    boolean dahPortable,dahBusy;
+    void exportDah(Draft project){
+        LinearLayout page=column();
+        Dialog sheet=panel("Export .dah project",page);
+        label(page,"Portable includes full source files, even trimmed sections, and custom fonts. Share only material you have permission to distribute.",15,64);
+        button(page,"Portable · include media",true,()->{sheet.dismiss();pickDah(project,true);});
+        label(page,"Linked saves edits only. Requires this installation, the original media and any custom fonts.",15,60);
+        button(page,"Linked · edits only",false,()->{sheet.dismiss();pickDah(project,false);});
+        sheet.show();
+    }
+    void pickDah(Draft d,boolean portable){
+        if(dahBusy){toast("A project transfer is in progress.");return;}
+        dahId=d==null?null:d.id;dahPortable=portable;
+        Intent pick=new Intent(d==null?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType(d==null?"*/*":"application/octet-stream");
+        if(d!=null)pick.putExtra(Intent.EXTRA_TITLE,d.name.replaceAll("[^a-zA-Z0-9 _.-]","_")+".dah");
+        try{startActivityForResult(pick,d==null?Dah.OPEN:Dah.SAVE);}
+        catch(ActivityNotFoundException ex){toast("Install a document picker first.");}
+    }
+    void transferDah(boolean save,Uri uri){
+        if(uri==null || !"content".equals(uri.getScheme()) || dahBusy)return;
+        String id=dahId;
+        boolean portable=dahPortable;
+        if(save && id==null){toast("Select the project again.");return;}
+        dahBusy=true;
+        toast(save?"Saving project…":"Importing project…");
+        io.execute(()->{
+            String message;
+            try{
+                if(save){
+                    Draft source=Draft.read(id,drafts().getString(id,""));
+                    try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        Dah.write(this,source,portable,out);
+                    }
+                    message="Saved .dah project";
+                }else{
+                    try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
+                        Draft imported=Dah.read(this,in);
+                        Dah.check(drafts().edit().putString(imported.id,imported.encode()).commit());
+                    }
+                    message="Imported as a new project";
+                }
+            }catch(java.io.FileNotFoundException ex){message="Missing file or link. Try a portable copy from the original device.";}
+            catch(Exception | StackOverflowError ex){message=save?"Export failed. Check media access and storage.":"Cannot import. Check the .dah file and free space.";}
+            String status=message;
+            main.post(()->{
+                dahBusy=false;
+                if(isDestroyed())return;
+                if(!save && library!=null)library.refreshProjects();
+                toast(status);
+            });
+        });
+    }
     static final int VIDEO=1, IMAGE=2, MUSIC=3,ADD=4,PIP=5;
     final FontLibrary fonts=new FontLibrary(this);
     final Handler main=new Handler(Looper.getMainLooper());
@@ -37,7 +158,8 @@ public class Editor extends Activity {
     Wave wave;
     boolean autoOpening;
     boolean restoring,imagePending,previewStopped;
-    ExoPlayer pip;
+    ExoPlayer pip,upper;
+    static final int UPPER=45;
     ExoPlayer player,music;
     int duration,originalVolume,musicVolume;
     String title="";
@@ -53,6 +175,7 @@ public class Editor extends Activity {
     @Override public void onCreate(Bundle state){
         long created=Diagnostics.now();
         super.onCreate(state);
+        if(state!=null){dahId=state.getString("dahId");dahPortable=state.getBoolean("dahPortable");}
         try{Layer.nunito=getResources().getFont(R.font.nunito);}catch(android.content.res.Resources.NotFoundException ignored){}
         root=column();
         theme();
@@ -210,12 +333,22 @@ public class Editor extends Activity {
         registerReceiver(clockChange,filter);
         refreshSchedule();
     }
+    private boolean awaitingPicker;
+    @Override public void startActivityForResult(Intent intent,int request,Bundle options){
+        super.startActivityForResult(intent,request,options);
+        if(request>=0)awaitingPicker=true;
+    }
     @Override protected void onStop(){
         unregisterReceiver(clockChange);
         super.onStop();
+        // Some launchers finish the task when its active alias is disabled.
+        // Only swap after the library is hidden and no external result is pending.
+        if(!isChangingConfigurations() && !awaitingPicker && draft==null && busy==null && !dahBusy && palette!=null)
+            palette.syncIcon(this);
     }
     @Override protected void onResume(){
         super.onResume();
+        awaitingPicker=false;
         if(library!=null)library.refreshExports();
     }
     Journal journal;
@@ -231,6 +364,7 @@ public class Editor extends Activity {
         if(enabled("Haptics"))root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
     }
     Palette palette;
+    String lastIcon;
     void theme(){
         palette=new Palette(this);
         root.setBackground(palette.backdrop(this));
@@ -242,7 +376,7 @@ public class Editor extends Activity {
         pause();
         LinearLayout page=column();
         Dialog box=panel("Editing preferences",page);
-        for(String key:new String[]{"Alignment guides","Timeline momentum","Opening animation","Snap to cuts and markers","Haptics","Music waveform","Resume after interruption"}){
+        for(String key:new String[]{"Bloom adaptive preview","Alignment guides","Timeline momentum","Opening animation","Snap to cuts and markers","Haptics","Music waveform","Resume after interruption"}){
             Switch s=new Switch(this);s.setText(key);s.setTextSize(16);s.setTextColor(palette.text);
             s.setMinHeight(dp(54));s.setChecked(enabled(key));
             s.setOnCheckedChangeListener((v,b)->{
@@ -252,6 +386,8 @@ public class Editor extends Activity {
             });
             page.addView(s,-1,-2);
         }
+        int cap=Workspace.cap(this);
+        label(page,"Bloom preview · "+(cap==0?"Native":cap+"p")+" · based on your latest guide. Changes apply on project open. Export is unchanged.",14,76);
         QuickEdits.check(this,page,"Preview gestures",prefs().getBoolean("gestures",false))
             .setOnCheckedChangeListener((v,b)->{prefs().edit().putBoolean("gestures",b).apply();if(studio!=null)studio.gestures();});
         label(page,"On empty preview space, double-tap and drag sideways to scrub or down to extract audio. Triple-tap to split the main track.",13,60);
@@ -277,22 +413,32 @@ public class Editor extends Activity {
         undo.setEnabled(!journal.past.isEmpty());redo.setEnabled(!journal.future.isEmpty());
         undo.setAlpha(undo.isEnabled()?1:.35f);redo.setAlpha(redo.isEnabled()?1:.35f);
     }
+    KeyPanel petalTarget;
+    Keys copiedMotion;
     void settingsForClip(int index,Timeline.Clip c){
         if(strip.getProgress()>=draft.timeline.total&&duration>draft.timeline.total)seek(draft.timeline.offsets[index]);
         pause();
         LinearLayout page=column();
         Dialog box=panel("Clip "+(index+1)+"   ·   "+time(c.length),page);
         LinearLayout tools=row(page);
-        button(tools,"Color",false,()->{box.dismiss();MotionTools.grade(this,index,c);});
+        ClipControls controls=new ClipControls(this,index,c,box,page);
+        TextView keys=button(page,"Keyframes",false,()->{if(controls.commit())new KeyPanel(this,index,null).open();});
+        page.removeView(keys);page.addView(keys,1);
         if(!c.photo()){
-            button(tools,"Curve",false,()->{box.dismiss();MotionTools.curve(this,index,c);});
-            button(tools,"Freeze",false,()->{box.dismiss();MotionTools.freeze(this);});
+            TextView blurButton=button(page,"Motion blur · "+new String[]{"Off","Auto","Directional"}[c.look.blur.mode],false,()->{
+                if(controls.commit())videoBlur(index);
+            });
+            page.removeView(blurButton);page.addView(blurButton,1);
         }
-        new ClipControls(this,index,c,box,page);
+        button(tools,"Color",false,()->{if(controls.commit())MotionTools.grade(this,index,draft.timeline.clips.get(index));});
+        if(!c.photo()){
+            button(tools,"Curve",false,()->{if(controls.commit())MotionTools.curve(this,index,draft.timeline.clips.get(index));});
+            button(tools,"Freeze",false,()->{if(controls.commit())MotionTools.freeze(this);});
+        }
         label(page,"Pause to drag or pinch the main image. Center resets zoom.",13,38);
-        button(page,"Center main image",false,()->{box.dismiss();positionClip(c,0,0,1);});
-        if(!c.photo())button(page,"Main track filter · "+Tone.names[draft.originalFilter],false,()->{box.dismiss();filterMenu(-2);});
-        button(page,"Replace source file",false,()->{relink=index;box.dismiss();pick(RELINK);});
+        button(page,"Center main image",false,()->{if(controls.commit())positionClip(draft.timeline.clips.get(index),0,0,1);});
+        if(!c.photo())button(page,"Main track filter · "+Tone.names[draft.originalFilter],false,()->{if(controls.commit())filterMenu(-2);});
+        button(page,"Replace source file",false,()->{if(controls.commit()){relink=index;pick(RELINK);}});
         box.show();
     }
     void positionClip(Timeline.Clip clip,float x,float y){positionClip(clip,x,y,clip.look.zoom);}
@@ -325,9 +471,16 @@ public class Editor extends Activity {
         pause();
         new CanvasOptions(this).show();
     }
+    Voice voice;
+    Wave detector;
     MediaShelf shelf;
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
+        if(code==Voice.REQUEST){
+            if(voice!=null&&voice.target==draft&&results.length>0&&results[0]==0)voice.start();
+            else toast("Microphone access is needed for voice recording.");
+            return;
+        }
         if(code==MediaShelf.ACCESS && shelf!=null)shelf.load();
     }
     void extractCurrent(){
@@ -438,7 +591,7 @@ public class Editor extends Activity {
         label(page,time(s.at)+"    —    "+time(s.at+s.ms),15,36);
         button(page,s.muted?"Unmute track":"Mute track",s.muted,()->{s.muted=!s.muted;d.dismiss();});
         button(page,"Filter   ·   "+Tone.names[s.filter],false,()->{d.dismiss();filterMenu(i);});
-        label(page,"Hold the middle to move. Drag either edge to trim or extend.",13,42);
+        label(page,"Drag the middle to move. Drag either edge to trim or extend.",13,42);
         slider(page,"Volume",s.volume,0,v->s.volume=v);
         if(cut>0 && cut<s.ms){
             LinearLayout pair=row(page);
@@ -512,7 +665,9 @@ public class Editor extends Activity {
 
     void manage(Draft d){
         LinearLayout page=column();Dialog box=panel(d.name,page);
+        button(page,"Folder and favorite",false,()->{box.dismiss();Workspace.organize(this,d);});
         button(page,"Duplicate project",true,()->{box.dismiss();duplicate(d);});
+        button(page,"Export .dah project",false,()->{box.dismiss();exportDah(d);});
         if(prefs().contains("backup:"+d.id))button(page,"Recover previous edit as a copy",false,()->{box.dismiss();restoreCopy(d);});
         button(page,"Rename or delete",false,()->{box.dismiss();rename(d);});box.show();
     }
@@ -574,6 +729,7 @@ public class Editor extends Activity {
             label(confirm,"Only the draft and its recovery copy will be deleted. Your media and exports stay on this device.",15,70);
             button(confirm,"Delete this draft",false,()->{
                 prefs().edit().remove("backup:"+d.id).apply();
+                prefs().edit().remove("star:"+d.id).remove("folder:"+d.id).apply();
                 drafts().edit().remove(d.id).apply();library.refreshProjects();check.dismiss();
             });
             check.show();
@@ -621,6 +777,13 @@ public class Editor extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==390||code==391){
+            KeyPanel target=petalTarget;petalTarget=null;
+            if(target!=null&&target.dialog.isShowing()&&result==RESULT_OK&&data!=null&&data.getData()!=null)
+                target.document(code,data.getData());
+            return;
+        }
+        if(code==Dah.OPEN || code==Dah.SAVE){if(result==RESULT_OK && data!=null)transferDah(code==Dah.SAVE,data.getData());return;}
         if(code==FontLibrary.PICK){
             fonts.result(result==RESULT_OK && data!=null?data.getData():null);return;
         }
@@ -633,9 +796,10 @@ public class Editor extends Activity {
         if(clips!=null){
             for(int i=0;i<clips.getItemCount();i++)uris.add(clips.getItemAt(i).getUri());
         }else if(data.getData()!=null)uris.add(data.getData());
-        if(uris.isEmpty())return;
+        uris.removeAll(Collections.singleton(null));
+        if(uris.isEmpty()){toast("No readable media selected.");return;}
         for(Uri uri:uris){
-            if("media".equals(uri.getAuthority())&&!uri.getPath().startsWith("/picker"))continue;
+            if("media".equals(uri.getAuthority())&&uri.getPath()!=null&&!uri.getPath().startsWith("/picker"))continue;
             try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
             catch(Exception e){toast("This file may need to be selected again after restart.");}
         }
@@ -649,6 +813,7 @@ public class Editor extends Activity {
         progressBar(reading);
         wait.show();
         Draft candidate=new Draft();
+        Stage importStage=stage;
         io.execute(()->{
             try{
                 List<Timeline.Clip> batch=Draft.probe(this,uris,candidate);
@@ -672,11 +837,12 @@ public class Editor extends Activity {
                         if(fresh.photo()==old.photo() && (fresh.photo() || fresh.to>=old.to))
                             fresh=new Timeline.Clip(fresh.uri,old.from,old.to,fresh.mime,old.speed,old.rotation,old.mute,old.fill,old.fadeIn,old.fadeOut,old.shiftX,old.shiftY,old.followPitch,old.look);
                         replace(relink,fresh);audit(draft);
-                    }else if(code==PIP){
-                        draft.pip=uri.toString();
+                    }else if(code==PIP||code==UPPER){
+                        if(stage!=importStage||stage==null||draft==null)return;
+                        if(code==PIP)draft.pip=uri.toString();else draft.pip2=uri.toString();
                         Layer overlay=new Layer(candidate.width,candidate.height);
-                        if(candidate.timeline.total>duration)overlay.end=candidate.timeline.total;
-                        setupPip(overlay);
+                        overlay.place(strip.getProgress(),candidate.timeline.total);
+                        setupPip(overlay,code==PIP?2:Layer.SECOND);
                         update();
                     }else{
                         try{change(draft.timeline.append(batch),draft.timeline.total);}
@@ -700,6 +866,12 @@ public class Editor extends Activity {
         duration=restoring?draft.span(null):draft.span(stage.layers);
         int pos=Math.max(0,Math.min(duration-1,cursor));
         int index=pos>=t.total?t.clips.size():t.index(pos);
+        boolean effects=hasBlur(t);
+        if(effects!=(blurFeed!=null)){
+            player.release();
+            mainPlayer(draft,Diagnostics.now(),effects);
+        }
+        if(blurFeed!=null)blurFeed.clip=index<t.clips.size()?t.clips.get(index):null;
         ArrayList<MediaSource> playlist=new ArrayList<>();
         DefaultMediaSourceFactory factory=new DefaultMediaSourceFactory(this);
         for(Timeline.Clip clip:t.clips)playlist.add(clip.photo()||clip.fast()?
@@ -713,7 +885,7 @@ public class Editor extends Activity {
         strip.setProgress(pos);
         strip.invalidate();
         if(song!=null && (strip.wave==null || strip.wave.length<Math.min(duration,music.getDuration())))waveform();
-        if(pip!=null)pip.seekTo(LayoutMath.musicTime(pos,0,pip.getDuration()));
+        seekOverlays(pos);
         showTime(pos);update();
     }
     void step(boolean forward){
@@ -790,7 +962,7 @@ public class Editor extends Activity {
     void editorGuide(){
         pause();
         LinearLayout page=column();Dialog box=panel("Editor",page);
-        label(page,"Drag to scrub. Pinch the timeline to zoom. Hold a clip and drag to reorder. Hold an overlay edge to trim or its middle to move it. Pinch and twist on the preview to resize and rotate. Hold the bookmark to mark a beat.",15,100);
+        label(page,"Drag to scrub. Pinch the timeline to zoom. Hold a clip and drag to reorder. Tap a layer, drag an edge to trim or the middle to move. Tap again for tools. Pinch and twist on the preview to resize and rotate. Hold the bookmark to mark a beat.",15,100);
         button(page,"Settings",false,()->{box.dismiss();settings();});box.show();
     }
     static double estimatedMegabytes(Draft d){
@@ -869,7 +1041,7 @@ public class Editor extends Activity {
     void setSticker(String name){
         Layer old=stage.layers[3],layer=Stickers.make(name,768);
         if(old!=null){
-            layer.size=old.size;layer.alpha=old.alpha;layer.x=old.x;layer.y=old.y;
+            layer.keys=old.keys;layer.size=old.size;layer.alpha=old.alpha;layer.x=old.x;layer.y=old.y;
             layer.start=old.start;layer.end=old.end;
         }
         draft.sticker=name;stage.layers[3]=layer;update();
@@ -877,29 +1049,85 @@ public class Editor extends Activity {
     void layersPanel(){
         pause();
         LinearLayout content=column();
-        Dialog d=panel("Overlay",content);
+        Dialog d=panel("Assets",content);
+        LinearLayout sources=row(content);
+        button(sources,"Add clip",false,()->{d.dismiss();pick(ADD);});
+        button(sources,"Audio",false,()->{d.dismiss();audioPanel();});
+        LinearLayout line=row(content);
+        button(line,"Text",false,()->{d.dismiss();textMenu();});
+        button(line,"Sticker",false,()->{d.dismiss();editLayer(3);});
         int free=-1;
-        for(int i:new int[]{0,4,6,2}){
-            int k=i;
+        for(int k:new int[]{0,4,6})if(stage.layers[k]==null&&draft.content(k).isEmpty()){free=k;break;}
+        int slot=free;
+        line=row(content);
+        if(slot>=0)button(line,"＋   Add image",true,()->{d.dismiss();editLayer(slot);});
+        button(line,stage.layers[2]==null?"＋   Video overlay":"Video overlay",false,()->{d.dismiss();editLayer(2);});
+        if(stage.layers[2]!=null||stage.layers[Layer.SECOND]!=null)
+            button(content,stage.layers[Layer.SECOND]==null?"＋   Video overlay 2":"Video overlay 2",false,()->{d.dismiss();editLayer(Layer.SECOND);});
+        StackTools.menu(this,content,d);
+        label(content,"Layer tools",16,36);
+        label(content,"Blend and parent artwork below. Chroma key works on images and video overlays. New video overlays play once, muted.",14,78);
+        for(int k=0;k<StackTools.ADJ;k++){
+            int id=k;
+            if(k==2)continue;
             Layer l=stage.layers[k];
-            if(k!=2 && l==null){
-                if(!draft.content(k).isEmpty())button(content,"Replace unavailable image",false,()->{d.dismiss();editLayer(k);});
-                else if(free<0)free=k;
+            if(l==null){
+                if(Layer.picture(k)&&!draft.content(k).isEmpty())button(content,"Replace unavailable image",false,()->{d.dismiss();editLayer(id);});
                 continue;
             }
-            String name=k==2?"Video overlay":"Image "+(k==0?1:k==4?2:3);
-            String note=l==null?"＋   "+name:name+"    "+time(l.start)+" – "+(l.end==Integer.MAX_VALUE?"End":time(l.end));
-            button(content,note,false,()->{d.dismiss();editLayer(k);});
+            LinearLayout actions=row(content);
+            button(actions,StackTools.name(k)+(l.locked?" · Locked":""),false,()->{d.dismiss();editLayer(id);});
+            if(!l.locked)button(actions,Layer.picture(k)?"Blend · Parent · Key":"Blend · Parent",false,()->{d.dismiss();StackTools.advanced(this,id);});
         }
-        int slot=free;
-        if(slot>=0)button(content,"＋   Add image",true,()->{d.dismiss();editLayer(slot);});
-        label(content,"Video overlay is experimental. It loops silently from the start of the project.",13,56);
         d.show();
     }
     static boolean startsOnVideo(Draft d){
         if(d.cursor>=d.timeline.total && d.span(null)>d.timeline.total)return false;
         Timeline.Clip c=d.timeline.clips.get(d.timeline.index(d.cursor));
         return !c.photo() && !c.fast();
+    }
+    int previewCap;
+    VideoBlur.Feed blurFeed;
+    static boolean hasBlur(Timeline t){
+        for(Timeline.Clip c:t.clips)if(!c.photo()&&!c.fast()&&c.look.blur.enabled())return true;
+        return false;
+    }
+    void mainPlayer(Draft d,long opened,boolean effects){
+        player=Tone.player(this,draft.originalFilter);
+        blurFeed=effects?new VideoBlur.Feed(null):null;
+        java.util.List<androidx.media3.common.Effect> chain=new java.util.ArrayList<>();
+        if(previewCap>0)chain.add(new Workspace.Limit(previewCap));
+        if(effects)chain.add(blurFeed);
+        if(!chain.isEmpty())player.setVideoEffects(chain);
+        player.setVolume(originalVolume/100f);
+        player.setVideoTextureView(stage.texture);
+        ExoPlayer openedPlayer=player;
+        Timeline openingTimeline=d.timeline;
+        boolean measureVideo=startsOnVideo(d);
+        player.addListener(new Player.Listener(){
+            boolean measured;
+            @Override public void onRenderedFirstFrame(){
+                if(player==openedPlayer && scrubQueue.busy)advanceScrub.run();
+                if(!measured){
+                    measured=true;
+                    if(measureVideo && player==openedPlayer && draft==d && d.timeline==openingTimeline)
+                        Diagnostics.end("Editor open to first video frame",opened);
+                }}
+            @Override public void onVideoSizeChanged(VideoSize s){
+                if(player==openedPlayer && s.width>0 && s.height>0 && s.pixelWidthHeightRatio>0 && stage!=null){stage.videoAspect=s.width*s.pixelWidthHeightRatio/s.height;stage.requestLayout();}
+            }
+            @Override public void onPlaybackStateChanged(int state){
+                if(state==Player.STATE_ENDED && player==openedPlayer && !scrubQueue.active){if(auditionEnd>=0)endAudition();else{pause();seek(0);}}
+            }
+            @Override public void onIsPlayingChanged(boolean playing){if(player==openedPlayer)sync(true,position());}
+            @Override public void onMediaItemTransition(MediaItem item,int reason){
+                if(player==openedPlayer && draft!=null && player.isPlaying())showTime(position());
+            }
+            @Override public void onPlayerError(PlaybackException e){
+                if(player!=openedPlayer)return;
+                pause();toast("A clip cannot play. Check the original file or remove it in Edit.");
+            }
+        });
     }
     void open(Draft d){open(d,new Journal());}
     void open(Draft d,Journal session){
@@ -918,6 +1146,7 @@ public class Editor extends Activity {
         seeking=false;
         root.removeAllViews();
         applyInsets();
+        previewCap=Workspace.cap(this);
         stage=new Stage(this);
         strip=new Filmstrip(this);
         strip.layers=stage.layers;
@@ -935,33 +1164,8 @@ public class Editor extends Activity {
         if(d.sourceWidth>0 && d.sourceHeight>0)stage.videoAspect=d.sourceWidth/(float)d.sourceHeight;
         stage.setAspect(d.width/(float)d.height);
         stage.changed=this::persist;
-        player=Tone.player(this,draft.originalFilter);
-        player.setVolume(originalVolume/100f);
-        player.setVideoTextureView(stage.texture);
-        ExoPlayer openedPlayer=player;
-        Timeline openingTimeline=d.timeline;
-        boolean measureVideo=startsOnVideo(d);
-        player.addListener(new Player.Listener(){
-            boolean measured;
-            @Override public void onRenderedFirstFrame(){if(!measured){
-                    measured=true;
-                    if(measureVideo && player==openedPlayer && draft==d && d.timeline==openingTimeline)
-                        Diagnostics.end("Editor open to first video frame",opened);
-                }}
-            @Override public void onVideoSizeChanged(VideoSize s){
-                if(s.width>0 && s.height>0 && s.pixelWidthHeightRatio>0 && stage!=null){stage.videoAspect=s.width*s.pixelWidthHeightRatio/s.height;stage.requestLayout();}
-            }
-            @Override public void onPlaybackStateChanged(int state){
-                if(state==Player.STATE_ENDED && player!=null){if(auditionEnd>=0)endAudition();else{pause();seek(0);}}
-            }
-            @Override public void onIsPlayingChanged(boolean playing){sync(true);}
-            @Override public void onMediaItemTransition(MediaItem item,int reason){
-                if(player!=null && draft!=null && player.isPlaying())showTime(position());
-            }
-            @Override public void onPlayerError(PlaybackException e){
-                pause();toast("A clip cannot play. Check the original file or remove it in Edit.");
-            }
-        });
+        mainPlayer(d,opened,hasBlur(d.timeline));
+        for(int j=StackTools.FIRST;j<=StackTools.ADJ;j++)if(d.layers[j]!=null)StackTools.restore(this,j,d.layers[j]);
         if(!d.sticker.isEmpty()){
             stage.layers[3]=Stickers.make(d.sticker,768);
             stage.layers[3].restore(d.layers[3]);
@@ -972,6 +1176,11 @@ public class Editor extends Activity {
             Layer l=new Layer(d.layers[2].optInt("iw",640),d.layers[2].optInt("ih",360));
             l.restore(d.layers[2]);
             setupPip(l);
+        }
+        if(!d.pip2.isEmpty()&&d.layers[Layer.SECOND]!=null){
+            org.json.JSONObject data=d.layers[Layer.SECOND];
+            Layer l=new Layer(data.optInt("iw",640),data.optInt("ih",360));
+            l.restore(data);setupPip(l,Layer.SECOND);
         }
         if(!d.audio.isEmpty())loadMusic(Uri.parse(d.audio));
         rebuild(d.cursor);
@@ -989,6 +1198,10 @@ public class Editor extends Activity {
     }
     int clockSecond=-1,clockDuration;
     boolean sampling;int sampleAt=-1;
+    private static void clearStill(ImageView still){
+        if(still.getTag()==null)return;
+        still.setTag(null);still.setImageDrawable(null);still.setVisibility(View.GONE);
+    }
     void showTime(int p){
         if(clockSecond!=p/1000 || clockDuration!=duration){
         clockSecond=p/1000;clockDuration=duration;
@@ -1003,9 +1216,10 @@ public class Editor extends Activity {
         boolean tail=duration>t.total&&p>=t.total;
         // Clip tools use the playhead, so their highlight must follow it too.
         if(strip.selectedClip>=0)strip.selectedClip=tail?-1:i;
+        if(blurFeed!=null)blurFeed.clip=tail||stage.before?null:t.clips.get(i);
         stage.mainVisible(!tail);
         if(tail){
-            stage.clip=null;stage.still.setTag(null);
+            stage.clip=null;clearStill(stage.still);
             player.setVolume(0);
             if(player.getPlaybackParameters().speed!=1||player.getPlaybackParameters().pitch!=1)
                 player.setPlaybackParameters(androidx.media3.common.PlaybackParameters.DEFAULT);
@@ -1021,10 +1235,11 @@ public class Editor extends Activity {
             if(current.speed!=rate||current.pitch!=pitch)
                 player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(rate,pitch));
         }
-        if(newClip || clip.look.entrance!=0)stage.entrance(clip.look,p-t.offsets[i],clip.length);
-        float opacity=clip.opacity(p-t.offsets[i]);
+        if(newClip || stage.trial!=null || clip.look.keys.active() || clip.look.entrance!=0)stage.entrance(clip.look,p-t.offsets[i],clip.length);
+        float fade=Sound.level(p-t.offsets[i],clip.length,clip.fadeIn,clip.fadeOut);
+        float opacity=stage.before?1:fade*stage.pose.alpha;
         stage.texture.setAlpha(opacity);stage.still.setAlpha(opacity);
-        float volume=solo!=null || clip.mute || clip.fast()?0:opacity*originalVolume/100f;
+        float volume=solo!=null || clip.mute || clip.fast()?0:fade*originalVolume/100f;
         if(player.getVolume()!=volume)player.setVolume(volume);
         ImageView still=stage.still;
         if(clip.fast()){
@@ -1035,25 +1250,26 @@ public class Editor extends Activity {
                 sampling=true;sampleAt=src;
                 io.execute(()->{
                     Bitmap b=null;
-                    try{b=MotionTools.frame(this,clip,src,960);}catch(Exception ignored){}
+                    try{b=MotionTools.frame(this,clip,src,previewCap==0?960:Math.min(960,previewCap));}catch(Exception ignored){}
                     Bitmap frame=b;
                     main.post(()->{
+                        if(stage==null||stage.still!=still)return;
                         sampling=false;
-                        if(stage==null||draft==null||stage.clip==null||!stage.clip.fast())return;
+                        if(draft==null||stage.clip==null||!stage.clip.fast())return;
                         if(still.getTag()==clip&&frame!=null)still.setImageBitmap(frame);
                         if(!player.getPlayWhenReady()&&(stage.clip!=clip||draft.timeline.sourceTime(strip.getProgress())!=src))
                             showTime(strip.getProgress());
                     });
                 });
             }
-        }else if(!clip.photo()){still.setVisibility(View.GONE);still.setTag(null);}
+        }else if(!clip.photo()){if(still.getTag()!=null)clearStill(still);}
         else if(!clip.uri.equals(still.getTag())){
             still.setTag(clip.uri);still.setImageDrawable(null);still.setVisibility(View.VISIBLE);
             io.execute(()->{
                 try{
-                    Bitmap b=Photos.read(this,Uri.parse(clip.uri),1920);
-                    main.post(()->{if(clip.uri.equals(still.getTag()))still.setImageBitmap(b);});
-                }catch(Exception ex){main.post(()->{if(clip.uri.equals(still.getTag()))toast("Photo unavailable");});}
+                    Bitmap b=Photos.read(this,Uri.parse(clip.uri),previewCap==0?1920:Math.min(1920,previewCap*16/9));
+                    main.post(()->{if(stage!=null&&stage.still==still&&clip.uri.equals(still.getTag()))still.setImageBitmap(b);});
+                }catch(Exception ex){main.post(()->{if(stage!=null&&stage.still==still&&clip.uri.equals(still.getTag()))toast("Photo unavailable");});}
             });
         }
         strip.start=t.offsets[i];strip.end=t.offsets[i+1];
@@ -1087,16 +1303,64 @@ public class Editor extends Activity {
         button(marks,"Go to out",true,()->jump.apply(strip.end-1));
         d.show();
     }
-    void seek(int p){
-        Timeline t=draft.timeline;
+    // Main thread only. Keep one decoder request and the newest finger position.
+    static final class ScrubQueue {
+        boolean active,busy;
+        int pending=-1;
+        boolean offer(int time){
+            active=true;
+            if(busy){pending=time;return false;}
+            busy=true;
+            return true;
+        }
+        int rendered(){
+            int next=pending;
+            pending=-1;
+            busy=false;
+            return next;
+        }
+        void clear(){active=false;rendered();}
+    }
+    final ScrubQueue scrubQueue=new ScrubQueue();
+    final Runnable advanceScrub=()->{
+        main.removeCallbacks(this.advanceScrub);
+        int next=scrubQueue.rendered();
+        if(next>=0 && player!=null && strip!=null)requestFrame(next);
+    };
+    void requestFrame(int p){
+        if(!scrubQueue.offer(p))return;
+        // An unchanged seek or a decoder transition can omit the first-frame callback.
+        main.postDelayed(advanceScrub,500);
+        seekVideo(p);
+    }
+    void scrub(int p){
         p=Math.min(duration,Math.max(0,p));
+        Timeline t=draft.timeline;
+        Timeline.Clip clip=t.clips.get(t.index(p));
+        if(p>=t.total || clip.photo() || clip.fast()){seek(p);return;}
+        if(p==strip.getProgress())return;
+        strip.setProgress(p);
+        showTime(p);
+        requestFrame(p);
+    }
+    void finishScrub(){
+        if(scrubQueue.active)seek(strip.getProgress());
+    }
+    void seekVideo(int p){
+        Timeline t=draft.timeline;
         int i=t.index(p);
         if(p>=t.total&&duration>t.total)player.seekTo(t.clips.size(),p-t.total);
         else player.seekTo(i,t.clips.get(i).fast()?p-t.offsets[i]:t.sourceTime(p)-t.clips.get(i).from);
+        seekOverlays(p);
+    }
+    void seek(int p){
+        main.removeCallbacks(advanceScrub);
+        scrubQueue.clear();
+        p=Math.min(duration,Math.max(0,p));
+        seekVideo(p);
         strip.setProgress(p);
         showTime(p);
         if(music!=null)music.seekTo(LayoutMath.musicTime(p,0,music.getDuration()));
-        if(pip!=null)pip.seekTo(LayoutMath.musicTime(p,0,pip.getDuration()));
     }
     int position(){
         Timeline t=draft.timeline;
@@ -1105,46 +1369,95 @@ public class Editor extends Activity {
         int ms=(int)player.getCurrentPosition();
         return t.offsets[i]+(t.clips.get(i).fast()?ms:t.clips.get(i).local(ms));
     }
-    void sync(boolean force){
+    void sync(boolean force,int now){
         if(player==null || previewStopped)return;
-        int now=position();
         for(Sound sound:draft.sounds){
             if(solo!=null && solo!=sound)sound.pause();else sound.follow(this,now,force);
         }
-        if(solo==null)follow(music,force);else if(music!=null)music.pause();
-        follow(pip,force);
+        if(music!=null){
+            float gain=musicVolume*.01f*draft.mix.gain(now,draft.sounds);
+            if(music.getVolume()!=gain)music.setVolume(gain);
+        }
+        if(solo==null)follow(music,force,now);else if(music!=null)music.pause();
+        if(stage==null)return;
+        syncOverlay(pip,stage.layers[2],now,force);
+        syncOverlay(upper,stage.layers[Layer.SECOND],now,force);
     }
-    void follow(ExoPlayer side,boolean force){
+    void syncOverlay(ExoPlayer pip,Layer overlay,int now,boolean force){
+        if(overlay==null)return;
+        if(pip!=null&&overlay!=null&&overlay.videoMs>0){
+            if(!player.isPlaying()||!overlay.visible(now))pip.pause();
+            else AudioSync.follow(pip,overlay.mediaTime(now,pip.getDuration()),0,force);
+        }else follow(pip,force,now);
+    }
+    void follow(ExoPlayer side,boolean force,int now){
         if(side==null)return;
         if(!player.isPlaying()){side.pause();return;}
-        long pos=LayoutMath.musicTime(position(),0,side.getDuration());
+        long pos=LayoutMath.musicTime(now,0,side.getDuration());
         AudioSync.follow(side,pos,side.getDuration(),force);
     }
-    void setupPip(Layer layer){
-        if(pip!=null)pip.release();
-        stage.layers[2]=layer;
-        stage.refresh();
-        pip=new ExoPlayer.Builder(this).build();
-        pip.setVolume(0);
-        pip.setRepeatMode(Player.REPEAT_MODE_ONE);
-        pip.setVideoTextureView(stage.inset);
-        ExoPlayer overlayPlayer=pip;
-        pip.addListener(new Player.Listener(){
-            @Override public void onPlayerError(PlaybackException e){
-                if(pip==overlayPlayer)toast("Video overlay unavailable. Try a smaller video.");
-            }
+    void videoKey(Layer layer){
+        LinearLayout page=column();Dialog box=panel("Video chroma key",page);
+        android.widget.RadioGroup choices=new android.widget.RadioGroup(this);
+        int n=0;
+        for(String title:new String[]{"Off","Green","Blue"}){
+            android.widget.RadioButton b=new android.widget.RadioButton(this);
+            b.setText(title);b.setId(100+n++);b.setTextColor(palette.text);
+            choices.addView(b,-1,dp(48));
+        }
+        choices.check(100+layer.fx.key);page.addView(choices);
+        int[] tol={layer.fx.tolerance};
+        slider(page,"Tolerance",tol[0],0,v->tol[0]=v);
+        label(page,"Higher tolerance removes more of the selected color. Tap Done to apply.",14,64);
+        box.findViewById(android.R.id.button1).setOnClickListener(v->{
+            box.dismiss();
+            if(stage==null)return;int slot=stage.layers[2]==layer?2:Layer.SECOND;if(stage.layers[slot]!=layer)return;
+            layer.fx.key=choices.getCheckedRadioButtonId()-100;layer.fx.tolerance=tol[0];
+            setupPip(layer,slot);update();
         });
-        pip.setMediaItem(MediaItem.fromUri(Uri.parse(draft.pip)));
-        pip.prepare();
-        pip.addListener(new Player.Listener(){
+        box.show();
+    }
+    void alignOverlay(){seekOverlays(strip.getProgress());}
+    void seekOverlays(int at){
+        if(stage==null)return;
+        seekOverlay(pip,stage.layers[2],at);
+        seekOverlay(upper,stage.layers[Layer.SECOND],at);
+    }
+    void seekOverlay(ExoPlayer side,Layer layer,int at){
+        if(side!=null&&layer!=null)side.seekTo(layer.mediaTime(at,side.getDuration()));
+    }
+    void dropOverlay(int slot){
+        ExoPlayer old=slot==2?pip:upper;
+        if(slot==2)pip=null;else upper=null;
+        if(old!=null)old.release();
+    }
+    void setupPip(Layer layer){setupPip(layer,2);}
+    void setupPip(Layer layer,int slot){
+        dropOverlay(slot);
+        stage.layers[slot]=layer;
+        stage.refresh();
+        ExoPlayer side=new ExoPlayer.Builder(this).build();
+        if(slot==2)pip=side;else upper=side;
+        if(layer.fx.key!=0)side.setVideoEffects(Collections.singletonList(new VideoKey(layer.fx,true)));
+        side.setVolume(0);
+        side.setTrackSelectionParameters(side.getTrackSelectionParameters().buildUpon()
+            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO,true).build());
+        side.setRepeatMode(layer.videoMs>0?Player.REPEAT_MODE_OFF:Player.REPEAT_MODE_ONE);
+        side.setVideoTextureView(slot==2?stage.inset:stage.upper);
+        side.addListener(new Player.Listener(){
             boolean aligned;
+            boolean current(){return stage!=null&&stage.layers[slot]==layer&&(slot==2?pip:upper)==side;}
+            @Override public void onPlayerError(PlaybackException ex){
+                if(current())toast("Video overlay unavailable. Try a smaller video or remove a track.");
+            }
             @Override public void onPlaybackStateChanged(int state){
-                if(!aligned && pip==overlayPlayer && state==Player.STATE_READY){
-                    aligned=true;
-                    pip.seekTo(LayoutMath.musicTime(strip.getProgress(),0,pip.getDuration()));
+                if(!aligned&&current()&&state==Player.STATE_READY){
+                    aligned=true;seekOverlay(side,layer,strip.getProgress());
                 }
             }
         });
+        side.setMediaItem(MediaItem.fromUri(Uri.parse(slot==2?draft.pip:draft.pip2)));
+        side.prepare();
     }
     void waveform(){
         if(wave!=null)wave.stopped=true;
@@ -1188,11 +1501,12 @@ public class Editor extends Activity {
             if(p>=duration){pause();seek(0);return;}
             strip.setProgress(p);
             showTime(p);
-            sync(false);
+            sync(false,p);
             main.postDelayed(this,solo==null?32:16);
         }
     };
     void pause(){
+        finishScrub();
         auditionEnd=-1;
         if(solo!=null){
             solo=null;
@@ -1203,15 +1517,23 @@ public class Editor extends Activity {
         if(player!=null){player.pause();studio.playing(false);}
         if(draft!=null)for(Sound s:draft.sounds)s.pause();
         if(music!=null)music.pause();
-        if(pip!=null)pip.pause();
+        if(pip!=null)pip.pause();if(upper!=null)upper.pause();
     }
     void removeMusic(){
+        if(detector!=null){detector.stopped=true;detector=null;}
         if(wave!=null){wave.stopped=true;wave=null;}
         if(strip!=null){strip.wave=null;strip.invalidate();}
         if(music!=null)music.release();
         music=null;
         song=null;
         if(draft!=null)draft.musicSpan=0;
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level>=TRIM_MEMORY_RUNNING_LOW){
+            if(library!=null)library.freeCovers();
+            if(strip!=null)strip.tiles.evictAll();
+        }
     }
     void closePlayers(){
         pause();
@@ -1220,10 +1542,12 @@ public class Editor extends Activity {
         if(draft!=null)draft.musicSpan=savedMusic;
         if(draft!=null)for(Sound s:draft.sounds)s.release();
         loading.clear();imagePending=false;
-        if(pip!=null){pip.release();pip=null;}
+        dropOverlay(2);dropOverlay(Layer.SECOND);
         if(player!=null)player.release();
         player=null;
         if(strip!=null){strip.stopped=true;strip.stopGlide();}
+        if(voice!=null){voice.finish(false);voice=null;}
+        sampling=false;sampleAt=-1;blurFeed=null;
         strip=null;stage=null;studio=null;
         play=clock=save=undo=redo=null;
     }
@@ -1237,8 +1561,8 @@ public class Editor extends Activity {
         control.setMax(100);
         control.setProgress(initial);
         control.setContentDescription(name);
-        control.setProgressTintList(ColorStateList.valueOf(Bloom.PINK));
-        control.setThumbTintList(ColorStateList.valueOf(Bloom.PINK));
+        control.setProgressTintList(ColorStateList.valueOf(palette.accent));
+        control.setThumbTintList(ColorStateList.valueOf(palette.accent));
         parent.addView(control,MATCH_PARENT,dp(48));
         control.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar s){}
@@ -1251,8 +1575,8 @@ public class Editor extends Activity {
     }
     ProgressBar progressBar(LinearLayout content){
         ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        bar.setIndeterminateTintList(ColorStateList.valueOf(Bloom.PINK));
-        bar.setProgressTintList(ColorStateList.valueOf(Bloom.PINK));
+        bar.setIndeterminateTintList(ColorStateList.valueOf(palette.accent));
+        bar.setProgressTintList(ColorStateList.valueOf(palette.accent));
         bar.setMax(100);bar.setIndeterminate(true);
         content.addView(bar,MATCH_PARENT,dp(24));
         return bar;
@@ -1302,10 +1626,11 @@ public class Editor extends Activity {
     void loadMusic(Uri uri){
         int previous=draft.musicSpan;
         boolean imported=!restoring;
+        if(imported&&!uri.equals(song))draft.mix.beats.clear();
         removeMusic();
         if(!imported)draft.musicSpan=previous;
         song=uri;
-        music=Tone.player(this,draft.musicFilter);
+        music=Tone.player(this,draft.musicFilter,draft.mix);
         music.setRepeatMode(Player.REPEAT_MODE_ONE);
         music.setVolume(musicVolume/100f);
         ExoPlayer track=music;
@@ -1328,10 +1653,34 @@ public class Editor extends Activity {
         if(!restoring){seek(0);waveform();update();}
         if(!restoring)toast("Music loops from the project start.");
     }
+    void detectBeats(int mode){
+        if(detector!=null)detector.stopped=true;
+        Wave task=detector=new Wave();task.analyze=true;int sensitivity=draft.mix.sensitivity;
+        Draft target=draft;Uri source=song;int span=duration;
+        toast("Finding beats in loop music…");
+        io.execute(()->{
+            boolean ok=task.decode(getApplicationContext(),source,span);
+            java.util.TreeSet<Integer> beats=ok?task.rhythm.detect(mode,sensitivity,span,task.length):null;
+            main.post(()->{
+                if(isDestroyed()||target!=draft||task!=detector)return;
+                detector=null;
+                if(!ok||beats.isEmpty()){toast("No clear beats. Try higher sensitivity or tap tempo.");return;}
+                draft.mix.beats.clear();draft.mix.beats.addAll(beats);update();
+                toast(beats.size()+" beats"+(mode==0?" · "+task.rhythm.bpm+" BPM":""));
+            });
+        });
+    }
     void audioPanel(){
         pause();
         LinearLayout content=column();
         Dialog d=panel("Audio mix",content);
+        button(content,"Record voice",true,()->{d.dismiss();voice=new Voice(this);voice.start();});
+        button(content,"Beat markers",false,()->{d.dismiss();new Beats(this).show();});
+        if(song!=null){
+            LinearLayout tools=row(content);
+            button(tools,"Equalizer",false,()->{d.dismiss();draft.mix.equalizer(this);});
+            button(content,"Volume keys and ducking",false,()->{d.dismiss();draft.mix.panel(this);});
+        }else label(content,"Add loop music for beats, EQ, ducking and volume keys.",14,52);
         int selected=draft.timeline.index(strip.getProgress());
         Timeline.Clip current=draft.timeline.clips.get(selected);
         if(!current.photo() && (current.mute || originalVolume==0)){
@@ -1353,11 +1702,11 @@ public class Editor extends Activity {
                 button(content,"Convert loop to editable track",false,()->{
                     Sound s=new Sound(song.toString(),0,0,(int)Math.min(Integer.MAX_VALUE-1L,music.getDuration()));
                     s.sourceMs=(int)Math.min(Integer.MAX_VALUE,music.getDuration());s.filter=draft.musicFilter;s.volume=musicVolume;
-                    draft.sounds.add(s);removeMusic();d.dismiss();update();
+                    draft.sounds.add(s);draft.mix.beats.clear();removeMusic();d.dismiss();update();
                 });
         }
         button(content,song==null?"＋   Loop music":"Replace loop",false,()->{d.dismiss();pick(MUSIC);});
-        if(song!=null)button(content,"Remove audio",false,()->{removeMusic();update();d.dismiss();});
+        if(song!=null)button(content,"Remove audio",false,()->{draft.mix.beats.clear();removeMusic();update();d.dismiss();});
         for(int i=0;i<draft.sounds.size();i++){
             int k=i;Sound sound=draft.sounds.get(i);
             button(content,"Audio "+(i+1)+"   ·   "+time(sound.at)+" – "+time(sound.at+sound.ms),false,()->{d.dismiss();soundPanel(k);});
@@ -1372,6 +1721,7 @@ public class Editor extends Activity {
     }
 
     void loadImage(Uri uri,boolean restore,int slot){
+        int placement=strip.getProgress();
         if(!loading.add(slot)){toast("Wait for this overlay to finish loading.");return;}
         imagePending=true;
         Stage target=stage;
@@ -1393,9 +1743,9 @@ public class Editor extends Activity {
                     draft.content(slot,uri.toString());
                     stage.layers[slot]=new Layer(bitmap);
                     if(restore)stage.layers[slot].restore(draft.layers[slot]);
-                    else if(slot>=4)stage.layers[slot].start=Math.min(duration-1,strip.getProgress());
+                    else stage.layers[slot].place(placement,0);
                     update();
-                    if(!restore)toast("Drag to move • Tap Overlay for size and opacity");
+                    if(!restore)toast("Drag to move • Tap Assets for size and opacity");
                 });
             } catch(Exception e){
                 main.post(()->{if(stage==target){loading.remove(slot);imagePending=!loading.isEmpty();save.setEnabled(!imagePending);toast("Could not open that image.");}});
@@ -1407,16 +1757,25 @@ public class Editor extends Activity {
         pause();
         if(Layer.picture(index) && imagePending){toast("Opening image…");return;}
         Layer l=stage.layers[index];
-        Runnable replace=()->{if(Layer.text(index)){textSlot=index;studio.compose();}else if(index==3)stickers();else pick(index==0?IMAGE:index==2?PIP:20+index);};
+        if(index==StackTools.ADJ){if(l!=null)StackTools.adjust(this,l);return;}
+        Runnable replace=()->{if(Layer.text(index)){textSlot=index;studio.compose();}else if(index==3)stickers();else pick(index==0?IMAGE:index==2?PIP:index==Layer.SECOND?UPPER:20+index);};
         if(l==null){replace.run();return;}
         LinearLayout content=column();
-        Dialog d=panel(Layer.text(index)?"Text layer":index==2?"Video overlay":index==3?"Sticker":"Image overlay",content);
+        Dialog d=panel(Layer.text(index)?"Text layer":index==Layer.SECOND?"Video overlay 2":index==2?"Video overlay":index==3?"Sticker":"Image overlay",content);
         button(content,l.hidden?"Show layer":"Hide layer",l.hidden,()->{l.hidden=!l.hidden;d.dismiss();update();});
         if(l.locked){
             label(content,"Locked against changes in the preview and timeline.",15,52);
             button(content,"Unlock layer",true,()->{l.locked=false;d.dismiss();update();});
             d.show();return;
         }
+        if(Layer.video(index)){
+            button(content,"Chroma key · "+new String[]{"Off","Green","Blue"}[l.fx.key],true,()->{d.dismiss();videoKey(l);});
+            button(content,"All layers and tools",false,()->{d.dismiss();layersPanel();});
+            label(content,"Video supports keyframes. Blend and parent are for artwork.",13,72);
+        }
+        if(!Layer.video(index))button(content,"Layer tools · blend, parent"+(Layer.picture(index)?", key":""),false,()->{d.dismiss();StackTools.advanced(this,index);});
+        button(content,"Keyframes",false,()->{d.dismiss();new KeyPanel(this,index,l).open();});
+        if(!Layer.video(index))button(content,"Motion blur and mask",false,()->{d.dismiss();layerMotion(l);});
         button(content,"Lock position and timing",false,()->{l.locked=true;d.dismiss();});
         slider(content,"Size",Math.round(l.size*100),5,v->{l.size=v/100f;stage.refresh();});
         slider(content,"Rotation",Math.round(((l.angle%360+360)%360)/3.6f),0,v->{l.angle=v*3.6f;stage.refresh();});
@@ -1427,25 +1786,27 @@ public class Editor extends Activity {
         LinearLayout timing=row(content);
         button(timing,"Start here",false,()->{
             if(at>=Math.min(duration,l.end)){toast("Choose an earlier start.");return;}
-            l.start=at;d.dismiss();
+            if(Layer.video(index)&&l.videoMs>0)l.trimStart(at);else l.start=at;d.dismiss();
         });
         button(timing,"End here",false,()->{
             if(at<=l.start){toast("Choose a later end.");return;}
-            l.end=at;d.dismiss();
+            if(Layer.video(index)&&l.videoMs>0)l.trimEnd(at);else l.end=at;d.dismiss();
         });
-        button(content,"Show for entire project",false,()->{l.start=0;l.end=Integer.MAX_VALUE;d.dismiss();});
-        button(content,Layer.text(index)?"Edit title":"Replace",true,()->{d.dismiss();replace.run();});
+        if(Layer.video(index)&&l.videoMs>0)button(content,"Restore full video",false,()->{l.place(l.start,l.videoMs);d.dismiss();});
+        else button(content,"Show for entire project",false,()->{l.start=0;l.end=Integer.MAX_VALUE;d.dismiss();});
+        if(index>=StackTools.FIRST)button(content,"Shape and fill",true,()->{d.dismiss();StackTools.shapeMenu(this,index);});
+        else button(content,Layer.text(index)?"Edit title":"Replace",true,()->{d.dismiss();replace.run();});
         LinearLayout pair=row(content);
         button(pair,"Center",false,()->{l.x=l.y=.5f;d.dismiss();});
         button(pair,"Remove",false,()->{
-            stage.layers[index]=null;
+            StackTools.remove(this,index);
             if(index==1)title="";
             if(index==3)draft.sticker="";
             if(Layer.picture(index) || Layer.text(index))draft.content(index,"");
-            if(index==2){draft.pip="";if(pip!=null)pip.release();pip=null;}
+            if(Layer.video(index)){if(index==2)draft.pip="";else draft.pip2="";dropOverlay(index);}
             d.dismiss();
         });
-        d.setOnDismissListener(x->{if(stage!=null)update();});
+        d.setOnDismissListener(x->{if(stage!=null){update();if(Layer.video(index))alignOverlay();}});
         d.show();
     }
     void export(boolean photo){
@@ -1487,13 +1848,14 @@ public class Editor extends Activity {
             temp=File.createTempFile("dahlia-",photo?".jpg":".mp4",getCacheDir());
             if(photo){publish(true);return;}
             // Release scarce hardware decoders while the export is running.
+            long overlayMs=pip==null?0:pip.getDuration();
             previewStopped=true;
             player.stop();
             for(Sound s:draft.sounds)s.release();
-            if(pip!=null)pip.stop();
+            if(pip!=null)pip.stop();if(upper!=null)upper.stop();
             if(music!=null)music.stop();
             if(wave!=null && strip.wave==null)wave.stopped=true;
-            Composition project=Render.project(draft,stage.layers,song,originalVolume,musicVolume);
+            Composition project=Render.project(draft,stage.layers,song,originalVolume,musicVolume,overlayMs);
             Transformer.Builder writer=new Transformer.Builder(this);
             if(draft.bitrate>0)writer.setEncoderFactory(new DefaultEncoderFactory.Builder(this)
                 .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(draft.bitrate*1000000).build()).build());
@@ -1509,15 +1871,47 @@ public class Editor extends Activity {
                     @Override public void onError(Composition c,ExportResult result,ExportException e){
                         if(transformer==null || temp!=jobFile || isDestroyed())return;
                         android.util.Log.e("Dahlia","Export",e);
-                        finishJob("Export failed • "+e.getErrorCodeName());
+                        exportProblem(e.getErrorCodeName(),e);
                     }
                 }).build();
             transformer.start(project,temp.getAbsolutePath());
             main.post(progress);
         } catch(Exception e){
             android.util.Log.e("Dahlia","Start",e);
-            finishJob("Cannot start export. Check free space and media.");
+            if(photo)finishJob("Cannot save cover. Check free space and media.");
+            else exportProblem("Export setup",e);
         }
+    }
+    static String exportTrace(Throwable cause){
+        StringBuilder trace=new StringBuilder();
+        for(int n=0;n<6&&cause!=null;n++,cause=cause.getCause()){
+            trace.append(cause.getClass().getSimpleName());
+            for(StackTraceElement f:cause.getStackTrace()){
+                String c=f.getClassName();
+                if((c.startsWith("androidx.media3.")||c.startsWith("dev.dahlia.editor."))&&!c.endsWith(".Assertions")){
+                    trace.append(" · ").append(c.substring(c.lastIndexOf('.')+1)).append(".").append(f.getMethodName()).append("#").append(f.getLineNumber());
+                    break;
+                }
+            }
+            trace.append("\n");
+        }
+        return trace.toString();
+    }
+    void exportProblem(String code,Exception problem){
+        String details=code+"\n"+exportTrace(problem);
+        if(draft!=null&&stage!=null){
+            int count=0;for(Layer l:stage.layers)if(l!=null&&!l.hidden)count++;
+            details+="Clips "+draft.timeline.clips.size()+" · video "+time(draft.timeline.total)+" · total "+time(draft.span(stage.layers))+
+                "\nVisible layers "+count+" · video overlay "+((stage.layers[2]!=null&&!stage.layers[2].hidden)||(stage.layers[Layer.SECOND]!=null&&!stage.layers[Layer.SECOND].hidden)?"on":"off")+
+                "\nMusic "+(song==null?"off":"on")+" · audio tracks "+draft.sounds.size();
+        }
+        finishJob("Export stopped. Your edit is unchanged.");
+        if(isDestroyed()||isFinishing())return;
+        LinearLayout page=column();Dialog box=panel("Export details",page);
+        if("Overlay duration unavailable".equals(problem.getMessage()))
+            label(page,"Wait for the video overlay to load, then try again. Replace the overlay if it cannot play.",15,68);
+        TextView info=label(page,details,14,110);info.setTextIsSelectable(true);
+        box.show();
     }
     final Runnable progress=new Runnable(){
         public void run(){
@@ -1558,7 +1952,7 @@ public class Editor extends Activity {
         if(previewStopped && player!=null){
             previewStopped=false;
             player.prepare();
-            if(pip!=null)pip.prepare();
+            if(pip!=null)pip.prepare();if(upper!=null)upper.prepare();
             if(music!=null){music.prepare();if(strip.wave==null)waveform();}
             seek(strip.getProgress());
         }
@@ -1575,9 +1969,10 @@ public class Editor extends Activity {
         if(player==null)super.onBackPressed();else if(studio.composer!=null)studio.finishText(false);else if(studio.expanded)studio.toggleFull();else if(busy==null)leave();
     }
     Benchmark benchmark;
-    @Override protected void onPause(){if(benchmark!=null)benchmark.cancel();if(shelf!=null)shelf.stopPlayer();pause();persist();super.onPause();}
+    @Override protected void onPause(){if(voice!=null&&voice.recorder!=null)voice.finish(false);if(benchmark!=null)benchmark.cancel();if(shelf!=null)shelf.stopPlayer();pause();persist();super.onPause();}
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
+        state.putString("dahId",dahId);state.putBoolean("dahPortable",dahPortable);
         if(draft!=null)state.putString("draft",draft.id);
     }
     @Override protected void onDestroy(){

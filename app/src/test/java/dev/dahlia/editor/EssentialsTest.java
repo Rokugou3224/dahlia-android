@@ -58,7 +58,7 @@ public class EssentialsTest {
             f.measure(View.MeasureSpec.makeMeasureSpec(e.dp(400),View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(e.dp(300),View.MeasureSpec.EXACTLY));
             f.layout(0,0,e.dp(400),e.dp(300));f.rows();
-            float y=f.ruler+f.mainH+2.5f*f.rowH;
+            float y=f.ruler+f.mainH+1.5f*f.rowH;
             f.onTouchEvent(android.view.MotionEvent.obtain(0,0,0,f.x(2000),y,0));f.beginLayerDrag();
             for(int a:new int[]{2,1})f.onTouchEvent(android.view.MotionEvent.obtain(0,700,a,f.x(3000),y,0));
             assertEquals(1000,e.stage.layers[1].start,1);
@@ -114,7 +114,7 @@ public class EssentialsTest {
             f.measure(View.MeasureSpec.makeMeasureSpec(e.dp(400),View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(e.dp(300),View.MeasureSpec.EXACTLY));
             f.layout(0,0,e.dp(400),e.dp(300));f.rows();
-            float y=f.ruler+f.mainH+2.5f*f.rowH;
+            float y=f.ruler+f.mainH+1.5f*f.rowH;
             for(int action:new int[]{0,2,1})
                 f.onTouchEvent(android.view.MotionEvent.obtain(0,action==0?0:100,action,f.x(action==0?2000:3000),y,0));
             assertEquals(2500,sound.ms,1);assertEquals(500,sound.at);
@@ -456,7 +456,7 @@ public class EssentialsTest {
             f.measure(View.MeasureSpec.makeMeasureSpec(e.dp(400),View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(e.dp(300),View.MeasureSpec.EXACTLY));
             f.layout(0,0,e.dp(400),e.dp(300));f.rows();
-            float y=f.ruler+f.mainH+2.5f*f.rowH;
+            float y=f.ruler+f.mainH+1.5f*f.rowH;
             f.onTouchEvent(android.view.MotionEvent.obtain(0,0,0,f.x(4000),y,0));f.beginLayerDrag();
             assertSame(e.stage.layers[1],f.selected);
             for(int a:new int[]{2,1})f.onTouchEvent(android.view.MotionEvent.obtain(0,700,a,f.x(5500),y,0));
