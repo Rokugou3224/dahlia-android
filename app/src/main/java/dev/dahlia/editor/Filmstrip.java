@@ -61,6 +61,11 @@ final class Filmstrip extends SeekBar {
     private VelocityTracker velocity;
     private android.animation.ValueAnimator glide;
     private boolean caught;
+    void dispose(){
+        stopped=true;stopGlide();removeCallbacks(hold);
+        if(velocity!=null){velocity.recycle();velocity=null;}
+        tiles.evictAll();wave=null;
+    }
     void stopGlide(){
         if(glide!=null){
             android.animation.ValueAnimator old=glide;
@@ -427,7 +432,7 @@ final class Filmstrip extends SeekBar {
             Bitmap frame=b;
             e.main.post(()->{
                 fetching=false;
-                if(stopped)return;
+                if(stopped){if(frame!=null)frame.recycle();return;}
                 if(frame==null)missing.add(key);else tiles.put(key,frame);
                 invalidate();
             });
@@ -446,8 +451,8 @@ final class Filmstrip extends SeekBar {
     private void diamonds(Canvas c,Keys keys,float a,float b,float bottom){
         if(!keys.active())return;
         p.setStyle(Paint.Style.FILL);
-        for(int tick:keys.points.keySet()){
-            float x=a+(b-a)*(tick/1000f);
+        for(long tick:keys.points.keySet()){
+            float x=a+(b-a)*(tick/(float)Keys.END);
             if(x<-6*dp||x>getWidth()+6*dp)continue;
             c.save();c.translate(x,bottom-6*dp);c.rotate(45);
             p.setColor(0xcc281e29);c.drawRect(-4*dp,-4*dp,4*dp,4*dp,p);

@@ -121,7 +121,10 @@ final class FontLibrary {
         }finally{tmp.delete();}
     }
     boolean referenced(String id){
-        for(Object saved:e.drafts().getAll().values())if(String.valueOf(saved).contains(id))return true;
+        for(Map.Entry<String,String> item:e.drafts().getAll().entrySet()){
+            if(item.getValue().contains(id))return true;
+            for(String saved:e.drafts().history(item.getKey()))if(saved.contains(id))return true;
+        }
         for(Map.Entry<String,?> item:e.prefs().getAll().entrySet())
             if(item.getKey().startsWith("backup:") && String.valueOf(item.getValue()).contains(id))return true;
         if(e.journal!=null){

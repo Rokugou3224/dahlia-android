@@ -24,7 +24,7 @@ public class SpongeTest {
     @Test public void recovery()throws Exception{
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
         Draft d=Benchmark.project();
-        e.drafts().edit().putString(d.id,"{broken").apply();
+        e.drafts().live.put(d.id,"{broken");
         e.prefs().edit().putString("backup:"+d.id,d.encode()).apply();
         e.home();
         ListView list=library(e.root);

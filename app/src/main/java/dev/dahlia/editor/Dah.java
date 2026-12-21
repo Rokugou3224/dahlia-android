@@ -9,7 +9,7 @@ import java.security.MessageDigest;
 import org.json.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** Version 1. Archive names never become filesystem paths or external URIs. */
+/** Versions 1 and 2. Archive names never become filesystem paths or external URIs. */
 final class Dah {
     static final int OPEN=381, SAVE=382, JSON_LIMIT=2<<20;
     static final long MAX=8L<<30;
@@ -66,14 +66,18 @@ final class Dah {
         for(Timeline.Clip clip:d.timeline.clips)check(clip.speed>=.01f && clip.speed<=1000 && clip.mime.length()<128);
     }
     static void write(Context c,Draft d,boolean portable,OutputStream output)throws Exception{
+        write(c,d,portable,output,false);
+    }
+    static void write(Context c,Draft d,boolean portable,OutputStream output,boolean legacy)throws Exception{
         LinkedHashMap<String,String> refs=new LinkedHashMap<>();
         JSONObject project=map(d,value->{
             if(!refs.containsKey(value))refs.put(value,"media/"+refs.size());
             return refs.get(value);
         });
+        if(legacy)new Legacy().convert(project);
         validate(Draft.read("check",project.toString()));
         String token=UUID.randomUUID().toString();
-        JSONObject meta=new JSONObject().put("format","Dahlia").put("version",1)
+        JSONObject meta=new JSONObject().put("format","Dahlia").put("version",legacy?1:2)
             .put("portable",portable).put("project",project);
         if(!portable)meta.put("link",token);
         byte[] bytes=meta.toString().getBytes(UTF_8);
@@ -111,7 +115,7 @@ final class Dah {
             ByteArrayOutputStream buf=new ByteArrayOutputStream();
             copy(z,buf,JSON_LIMIT);
             JSONObject meta=new JSONObject(buf.toString("UTF-8"));
-            check("Dahlia".equals(meta.getString("format")) && meta.getInt("version")==1);
+            check("Dahlia".equals(meta.getString("format")) && (meta.getDouble("version")==1||meta.getDouble("version")==2));
             boolean portable=meta.getBoolean("portable");
             Draft d=Draft.read(UUID.randomUUID().toString(),meta.getJSONObject("project").toString());
             validate(d);

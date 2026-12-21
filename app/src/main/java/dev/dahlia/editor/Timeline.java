@@ -14,8 +14,13 @@ final class Timeline {
         Clip with(float rate,int angle,boolean silent,boolean crop,int in,int out){
             return new Clip(uri,from,to,mime,rate,angle,silent,crop,in,out,shiftX,shiftY,followPitch,look);
         }
+        long keyTime(int source){
+            if(source<=from)return 0;
+            if(source>=to)return Keys.END;
+            return Keys.tick(local(source-from),length);
+        }
         Clip region(int a,int b){
-            return new Clip(uri,a,b,mime,speed,rotation,mute,fill,a==from?fadeIn:0,b==to?fadeOut:0,shiftX,shiftY,followPitch,a==from?look:look.motion(0,500));
+            return new Clip(uri,a,b,mime,speed,rotation,mute,fill,a==from?fadeIn:0,b==to?fadeOut:0,shiftX,shiftY,followPitch,(a==from?look:look.motion(0,500)).withKeys(look.keys.slice(keyTime(a),keyTime(b))));
         }
         int source(int local){return (int)Math.min(to,(long)from+Math.round(local*speed));}
         int local(int source){return Math.min(length,Math.round(source/speed));}
@@ -109,9 +114,9 @@ final class Timeline {
         if(at<=c.from || at>=c.to)throw new IllegalArgumentException("Scrub inside a clip to split");
         List<Clip> list=new ArrayList<>(clips);
         Clip left=c.region(c.from,at),right=c.region(at,c.to);
-        int k=Keys.tick(time-offsets[i],c.length);
+        long k=Keys.tick(time-offsets[i],c.length);
         list.set(i,left.styled(left.look.withKeys(c.look.keys.slice(0,k))));
-        list.add(i+1,right.styled(right.look.withKeys(c.look.keys.slice(k,1000))));
+        list.add(i+1,right.styled(right.look.withKeys(c.look.keys.slice(k,Keys.END))));
         return new Timeline(list);
     }
     Timeline trim(int time,boolean keepRight){
@@ -122,7 +127,7 @@ final class Timeline {
         List<Clip> list=new ArrayList<>(clips);
         // Trimming keeps the same clip. Splitting assigns effects to separate pieces.
         list.set(i,new Clip(c.uri,keepRight?at:c.from,keepRight?c.to:at,c.mime,c.speed,c.rotation,
-            c.mute,c.fill,c.fadeIn,c.fadeOut,c.shiftX,c.shiftY,c.followPitch,c.look));
+            c.mute,c.fill,c.fadeIn,c.fadeOut,c.shiftX,c.shiftY,c.followPitch,c.look.withKeys(c.look.keys.slice(keepRight?c.keyTime(at):0,keepRight?Keys.END:c.keyTime(at)))));
         return new Timeline(list);
     }
 

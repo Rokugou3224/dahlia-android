@@ -81,7 +81,7 @@ final class VideoBlur {
         }
         @Override public void flush(){last=Long.MIN_VALUE;super.flush();}
         @Override public void release()throws VideoFrameProcessingException{
-            try{clearHistory();shader.delete();}
+            try{try{clearHistory();}finally{shader.delete();}}
             catch(GlUtil.GlException e){throw new VideoFrameProcessingException(e);}
             finally{super.release();}
         }

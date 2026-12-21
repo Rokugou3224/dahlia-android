@@ -102,9 +102,11 @@ final class MotionTools {
         if(src>c.from&&c.local(src-c.from)>=40)list.add(i++,c.region(c.from,src));
         else src=c.from;
         boolean opening=src==c.from;
-        Look settled=c.look.motion(0,500);
+        long boundary=c.keyTime(src);
+        Look settled=c.look.motion(0,500).withKeys(c.look.keys.slice(boundary,Keys.END));
+        Look frozen=(opening?c.look:settled).withKeys(c.look.keys.slice(boundary,boundary));
         list.add(i++,new Timeline.Clip(path,0,2000,"image/png",1,c.rotation,false,c.fill,
-            opening?c.fadeIn:0,0,c.shiftX,c.shiftY,false,opening?c.look:settled));
+            opening?c.fadeIn:0,0,c.shiftX,c.shiftY,false,frozen));
         if(src<c.to)list.add(i,new Timeline.Clip(c.uri,src,c.to,c.mime,c.speed,c.rotation,c.mute,
             c.fill,0,c.fadeOut,c.shiftX,c.shiftY,c.followPitch,settled));
         return new Timeline(list);

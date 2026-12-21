@@ -89,15 +89,24 @@ public class Editor extends Activity {
         dialog.show();
     }
     String dahId;
-    boolean dahPortable,dahBusy;
+    boolean dahPortable,dahBusy,dahLegacy;
     void exportDah(Draft project){
         LinearLayout page=column();
         Dialog sheet=panel("Export .dah project",page);
+        CheckBox old=new CheckBox(this);old.setText("Export for Dahlia 17.0");page.addView(old);
         label(page,"Portable includes full source files, even trimmed sections, and custom fonts. Share only material you have permission to distribute.",15,64);
-        button(page,"Portable · include media",true,()->{sheet.dismiss();pickDah(project,true);});
+        button(page,"Portable · include media",true,()->{sheet.dismiss();chooseDah(project,true,old.isChecked());});
         label(page,"Linked saves edits only. Requires this installation, the original media and any custom fonts.",15,60);
-        button(page,"Linked · edits only",false,()->{sheet.dismiss();pickDah(project,false);});
+        button(page,"Linked · edits only",false,()->{sheet.dismiss();chooseDah(project,false,old.isChecked());});
         sheet.show();
+    }
+    void chooseDah(Draft d,boolean portable,boolean old){
+        dahLegacy=old;
+        if(!old){pickDah(d,portable);return;}
+        try{
+            Legacy loss=new Legacy();loss.convert(new org.json.JSONObject(d.encode()));
+            loss.confirm(this,()->pickDah(d,portable));
+        }catch(Exception ex){toast("Could not convert project.");}
     }
     void pickDah(Draft d,boolean portable){
         if(dahBusy){toast("A project transfer is in progress.");return;}
@@ -111,7 +120,7 @@ public class Editor extends Activity {
     void transferDah(boolean save,Uri uri){
         if(uri==null || !"content".equals(uri.getScheme()) || dahBusy)return;
         String id=dahId;
-        boolean portable=dahPortable;
+        boolean portable=dahPortable,old=dahLegacy;
         if(save && id==null){toast("Select the project again.");return;}
         dahBusy=true;
         toast(save?"Saving project…":"Importing project…");
@@ -121,13 +130,13 @@ public class Editor extends Activity {
                 if(save){
                     Draft source=Draft.read(id,drafts().getString(id,""));
                     try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
-                        Dah.write(this,source,portable,out);
+                        Dah.write(this,source,portable,out,old);
                     }
                     message="Saved .dah project";
                 }else{
                     try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
                         Draft imported=Dah.read(this,in);
-                        Dah.check(drafts().edit().putString(imported.id,imported.encode()).commit());
+                        Dah.check(drafts().importDraft(imported));
                     }
                     message="Imported as a new project";
                 }
@@ -175,7 +184,7 @@ public class Editor extends Activity {
     @Override public void onCreate(Bundle state){
         long created=Diagnostics.now();
         super.onCreate(state);
-        if(state!=null){dahId=state.getString("dahId");dahPortable=state.getBoolean("dahPortable");}
+        if(state!=null){dahLegacy=state.getBoolean("dahLegacy");dahId=state.getString("dahId");dahPortable=state.getBoolean("dahPortable");}
         try{Layer.nunito=getResources().getFont(R.font.nunito);}catch(android.content.res.Resources.NotFoundException ignored){}
         root=column();
         theme();
@@ -198,6 +207,7 @@ public class Editor extends Activity {
         });
         setContentView(root);
         Diagnostics.start(root,created);
+        io.execute(()->ExportRecovery.cleanupInterrupted(getApplicationContext()));
         home();
         String pending=state!=null?state.getString("draft"):enabled("Resume after interruption")?prefs().getString("active",null):null;
         launchPending=pending==null && state==null && enabled("Opening animation") && UiMotion.active(this)!=0;
@@ -212,7 +222,18 @@ public class Editor extends Activity {
             String id=pending;
             prefs().edit().remove("active").apply();
             autoOpening=true;
-            try{open(Draft.read(id,drafts().getString(id,"")));}catch(Exception e){home();}
+            try{
+                open(Draft.read(id,drafts().getString(id,"")));
+                if(state==null&&draft!=null){
+                    Draft resumed=draft;
+                    main.post(()->{
+                        if(draft==resumed&&!isDestroyed()&&!isFinishing())
+                            new AlertDialog.Builder(this).setTitle("Editing session restored")
+                                .setMessage("Continue from your last save or recover an earlier edit as a copy.")
+                                .setPositiveButton("Continue",null).setNeutralButton("Recovery", (dialog,w)->saveOptions()).show();
+                    });
+                }
+            }catch(Exception e){home();}
             finally{autoOpening=false;}
             main.postDelayed(()->{if(draft!=null && id.equals(draft.id) && !isDestroyed())prefs().edit().putString("active",id).apply();},5000);
         }
@@ -259,7 +280,37 @@ public class Editor extends Activity {
         s.addView(content,MATCH_PARENT,WRAP_CONTENT);
         return s;
     }
-    SharedPreferences drafts(){return getSharedPreferences("projects",MODE_PRIVATE);}
+    ProjectStore drafts(){return ProjectStore.get(this);}
+    TextView saveState;
+    void reportSave(String id,boolean ok){
+        if(isDestroyed()||isFinishing())return;
+        if(draft!=null&&draft.id.equals(id)&&saveState!=null){
+            TextView state=saveState;
+            state.setText(ok?"Saved":"Save failed");
+            state.setTextColor(ok?Color.WHITE:0xffff8f8f);
+            if(ok)state.postDelayed(()->{if("Saved".contentEquals(state.getText()))state.setText("");},1600);
+        }else if(!ok&&library!=null)library.refreshProjects();
+    }
+    void saveOptions(){
+        if(draft==null)return;
+        Draft target=draft;
+        LinearLayout page=column();Dialog box=panel("Draft recovery",page);
+        if(drafts().dirty(target.id))label(page,"Save failed. Free some space and retry before closing Dahlia.",15,72);
+        button(page,"Retry save",true,()->{box.dismiss();persist();});
+        button(page,"Save as copy",false,()->{box.dismiss();duplicate(target);});
+        historyButtons(page,box,target);
+        box.show();
+    }
+    void historyButtons(LinearLayout page,Dialog box,Draft target){
+        int index=0;
+        for(String json:drafts().history(target.id)){
+            try{
+                Draft previous=Draft.read(target.id,json);
+                String title="Recover edit "+(++index)+" · "+java.text.DateFormat.getDateTimeInstance().format(new Date(previous.updated));
+                button(page,title,false,()->{box.dismiss();previous.name=target.name+" recovered";duplicate(previous);});
+            }catch(Exception ignored){}
+        }
+    }
     Home library;
     void applyInsets(){
         int gap=draft==null?dp(16):0;
@@ -349,7 +400,7 @@ public class Editor extends Activity {
     @Override protected void onResume(){
         super.onResume();
         awaitingPicker=false;
-        if(library!=null)library.refreshExports();
+        if(library!=null){library.refreshExports();library.refreshPending();}
     }
     Journal journal;
     int textSlot=1;
@@ -397,11 +448,15 @@ public class Editor extends Activity {
         try{
             Draft copy=Draft.read(UUID.randomUUID().toString(),d.encode());
             copy.name=d.name+" copy";copy.updated=System.currentTimeMillis();
-            drafts().edit().putString(copy.id,copy.encode()).apply();library.refreshProjects();
+            drafts().save(copy.id,copy.encode(),true,ok->{
+                if(isDestroyed())return;
+                toast(ok?"Copy saved":"Copy could not be saved. Check storage.");
+                if(library!=null)library.refreshProjects();
+            });if(library!=null)library.refreshProjects();
         }catch(Exception ex){toast("Unable to copy project.");}
     }
     void restoreCopy(Draft d){
-        String json=prefs().getString("backup:"+d.id,null);
+        String json=drafts().backup(d.id);
         if(json==null)return;
         try{
             Draft previous=Draft.read(d.id,json);
@@ -668,7 +723,10 @@ public class Editor extends Activity {
         button(page,"Folder and favorite",false,()->{box.dismiss();Workspace.organize(this,d);});
         button(page,"Duplicate project",true,()->{box.dismiss();duplicate(d);});
         button(page,"Export .dah project",false,()->{box.dismiss();exportDah(d);});
-        if(prefs().contains("backup:"+d.id))button(page,"Recover previous edit as a copy",false,()->{box.dismiss();restoreCopy(d);});
+        historyButtons(page,box,d);
+        if(drafts().dirty(d.id))button(page,"Save failed · retry",true,()->{
+            box.dismiss();drafts().save(d.id,drafts().getString(d.id,""),true,ok->{if(library!=null)library.refreshProjects();});
+        });
         button(page,"Rename or delete",false,()->{box.dismiss();rename(d);});box.show();
     }
     void audit(Draft target){
@@ -720,17 +778,17 @@ public class Editor extends Activity {
             String value=name.getText().toString().trim();
             if(value.isEmpty())return;
             d.name=value;
-            try{drafts().edit().putString(d.id,d.encode()).apply();library.refreshProjects();box.dismiss();}
+            try{drafts().save(d.id,d.encode(),true,ok->reportSave(d.id,ok));library.refreshProjects();box.dismiss();}
             catch(Exception ex){toast("Could not rename.");}
         });
         button(page,"Delete draft",false,()->{
             box.dismiss();
             LinearLayout confirm=column();Dialog check=panel("Delete this draft?",confirm);
-            label(confirm,"Only the draft and its recovery copy will be deleted. Your media and exports stay on this device.",15,70);
+            label(confirm,"Only the draft and its recovery copies will be deleted. Your media and exports stay on this device.",15,70);
             button(confirm,"Delete this draft",false,()->{
-                prefs().edit().remove("backup:"+d.id).apply();
+
                 prefs().edit().remove("star:"+d.id).remove("folder:"+d.id).apply();
-                drafts().edit().remove(d.id).apply();library.refreshProjects();check.dismiss();
+                drafts().delete(d.id,ok->{if(!ok&&!isDestroyed()){toast("Deletion failed.");if(library!=null)library.refreshProjects();}});library.refreshProjects();check.dismiss();
             });
             check.show();
         });
@@ -754,13 +812,15 @@ public class Editor extends Activity {
                 resizing=true;try{rebuild(draft.cursor);}finally{resizing=false;}return;
             }
             String encoded=draft.encode();
-            if(journal.record(encoded)){
-                String previous=drafts().getString(draft.id,null);
-                if(previous!=null)prefs().edit().putString("backup:"+draft.id,previous).apply();
+            boolean changed=journal.record(encoded);
+            if(changed&&journal.past.isEmpty()&&drafts().getString(draft.id,null)!=null){
+                changed=!ProjectStore.sameEdit(encoded,drafts().getString(draft.id,""));
             }
             historyState();
-            drafts().edit().putString(draft.id,encoded).apply();
-        }catch(Exception e){toast("Draft could not be saved.");}
+            String id=draft.id;
+            if(saveState!=null&&!drafts().dirty(id))saveState.setText("Saving…");
+            drafts().save(id,encoded,changed,ok->reportSave(id,ok));
+        }catch(Exception e){drafts().encodingFailed(draft.id);reportSave(draft.id,false);toast("Draft could not be saved.");}
     }
     void pick(int type){
         pause();
@@ -1545,7 +1605,9 @@ public class Editor extends Activity {
         dropOverlay(2);dropOverlay(Layer.SECOND);
         if(player!=null)player.release();
         player=null;
-        if(strip!=null){strip.stopped=true;strip.stopGlide();}
+        main.removeCallbacks(advanceScrub);scrubQueue.clear();
+        if(strip!=null)strip.dispose();
+        saveState=null;petalTarget=null;
         if(voice!=null){voice.finish(false);voice=null;}
         sampling=false;sampleAt=-1;blurFeed=null;
         strip=null;stage=null;studio=null;
@@ -1626,7 +1688,7 @@ public class Editor extends Activity {
     void loadMusic(Uri uri){
         int previous=draft.musicSpan;
         boolean imported=!restoring;
-        if(imported&&!uri.equals(song))draft.mix.beats.clear();
+        if(imported&&!uri.equals(song))draft.mix.clearBeats();
         removeMusic();
         if(!imported)draft.musicSpan=previous;
         song=uri;
@@ -1653,7 +1715,28 @@ public class Editor extends Activity {
         if(!restoring){seek(0);waveform();update();}
         if(!restoring)toast("Music loops from the project start.");
     }
-    void detectBeats(int mode){
+    void applyBeats(TreeSet<Integer> found,double tempo,int anchor,boolean replace){
+        Draft target=draft;
+        MusicMix mix=target.mix;
+        TreeSet<Integer> next=new TreeSet<>();
+        if(!replace)next.addAll(mix.manual);
+        boolean limit=found.size()>=10000;
+        for(int t:found){if(next.size()==10000){limit=true;break;}next.add(t);}
+        int span=duration;
+        TreeSet<Integer> original=new TreeSet<>(mix.beats);
+        Runnable apply=()->{
+            if(target!=draft||span!=duration||!original.equals(mix.beats))return;
+            mix.beats.clear();mix.beats.addAll(next);
+            if(replace)mix.manual.clear();
+            mix.bpm=tempo;mix.anchor=anchor;update();
+            toast(next.size()+" beats"+(tempo>0?" · "+tempo+" BPM":""));
+        };
+        if(limit)new AlertDialog.Builder(this).setTitle("10,000 marker limit")
+            .setMessage("Later beats may be omitted. Apply this selection?")
+            .setPositiveButton("Apply",(dialog,w)->apply.run()).setNegativeButton("Cancel",null).show();
+        else apply.run();
+    }
+    void detectBeats(int mode,boolean replace){
         if(detector!=null)detector.stopped=true;
         Wave task=detector=new Wave();task.analyze=true;int sensitivity=draft.mix.sensitivity;
         Draft target=draft;Uri source=song;int span=duration;
@@ -1664,9 +1747,9 @@ public class Editor extends Activity {
             main.post(()->{
                 if(isDestroyed()||target!=draft||task!=detector)return;
                 detector=null;
-                if(!ok||beats.isEmpty()){toast("No clear beats. Try higher sensitivity or tap tempo.");return;}
-                draft.mix.beats.clear();draft.mix.beats.addAll(beats);update();
-                toast(beats.size()+" beats"+(mode==0?" · "+task.rhythm.bpm+" BPM":""));
+                if(span!=duration||!source.equals(song)||sensitivity!=target.mix.sensitivity)return;
+                if(!ok||beats==null||beats.isEmpty()){toast("No clear beats. Try higher sensitivity or tap tempo.");return;}
+                applyBeats(beats,mode==0?task.rhythm.bpm:0,task.rhythm.phase,replace);
             });
         });
     }
@@ -1702,11 +1785,11 @@ public class Editor extends Activity {
                 button(content,"Convert loop to editable track",false,()->{
                     Sound s=new Sound(song.toString(),0,0,(int)Math.min(Integer.MAX_VALUE-1L,music.getDuration()));
                     s.sourceMs=(int)Math.min(Integer.MAX_VALUE,music.getDuration());s.filter=draft.musicFilter;s.volume=musicVolume;
-                    draft.sounds.add(s);draft.mix.beats.clear();removeMusic();d.dismiss();update();
+                    draft.sounds.add(s);draft.mix.clearBeats();removeMusic();d.dismiss();update();
                 });
         }
         button(content,song==null?"＋   Loop music":"Replace loop",false,()->{d.dismiss();pick(MUSIC);});
-        if(song!=null)button(content,"Remove audio",false,()->{draft.mix.beats.clear();removeMusic();update();d.dismiss();});
+        if(song!=null)button(content,"Remove audio",false,()->{draft.mix.clearBeats();removeMusic();update();d.dismiss();});
         for(int i=0;i<draft.sounds.size();i++){
             int k=i;Sound sound=draft.sounds.get(i);
             button(content,"Audio "+(i+1)+"   ·   "+time(sound.at)+" – "+time(sound.at+sound.ms),false,()->{d.dismiss();soundPanel(k);});
@@ -1811,6 +1894,7 @@ public class Editor extends Activity {
     }
     void export(boolean photo){
         pause();
+        persist();
         if(busy!=null)return;
         for(Timeline.Clip c:draft.timeline.clips)if(missing.contains(c.uri)){clipsPanel();return;}
         if(!save.isEnabled()){toast("Wait for the overlay to load.");return;}
@@ -1836,17 +1920,36 @@ public class Editor extends Activity {
         jobProgress=progressBar(content);
         cancelExport=button(content,"Cancel export",false,()->{
             Transformer active=transformer;
-            if(active==null)return;
             transformer=null;
-            active.cancel();
+            if(active!=null)active.cancel();
             finishJob("Export cancelled.");
         });
         if(photo)cancelExport.setVisibility(View.GONE);
         busy.show();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         try {
-            temp=File.createTempFile("dahlia-",photo?".jpg":".mp4",getCacheDir());
+            temp=photo?File.createTempFile("dahlia-",".jpg",getCacheDir()):ExportRecovery.begin(this);
             if(photo){publish(true);return;}
+            File pendingFile=temp;
+            Set<String> sources=new LinkedHashSet<>();
+            Dah.map(draft,value->{sources.add(value);return value;});
+            io.execute(()->{
+                try{
+                    for(String uri:sources){
+                        if(isDestroyed())return;
+                        try(java.io.InputStream input=Dah.open(this,uri)){
+                            if(input==null||input.read()<0)throw new java.io.FileNotFoundException();
+                        }
+                    }
+                    main.post(()->{if(!isDestroyed()&&!isFinishing()&&temp==pendingFile)renderVideo();});
+                }catch(Exception problem){
+                    main.post(()->{if(!isDestroyed()&&temp==pendingFile)exportProblem("Media permission or missing file",problem);});
+                }
+            });
+        }catch(Exception ex){exportProblem("Export setup",ex);}
+    }
+    void renderVideo(){
+        try{
             // Release scarce hardware decoders while the export is running.
             long overlayMs=pip==null?0:pip.getDuration();
             previewStopped=true;
@@ -1878,8 +1981,7 @@ public class Editor extends Activity {
             main.post(progress);
         } catch(Exception e){
             android.util.Log.e("Dahlia","Start",e);
-            if(photo)finishJob("Cannot save cover. Check free space and media.");
-            else exportProblem("Export setup",e);
+            exportProblem("Export setup",e);
         }
     }
     static String exportTrace(Throwable cause){
@@ -1908,9 +2010,21 @@ public class Editor extends Activity {
         finishJob("Export stopped. Your edit is unchanged.");
         if(isDestroyed()||isFinishing())return;
         LinearLayout page=column();Dialog box=panel("Export details",page);
-        if("Overlay duration unavailable".equals(problem.getMessage()))
-            label(page,"Wait for the video overlay to load, then try again. Replace the overlay if it cannot play.",15,68);
-        TextView info=label(page,details,14,110);info.setTextIsSelectable(true);
+        label(page,ExportRecovery.guidance(code,problem),15,96);
+        button(page,"Retry export",true,()->{box.dismiss();export(false);});
+        button(page,"Adjust quality",false,()->{box.dismiss();chooseQuality();});
+        button(page,"Retry at up to 720p · 30 fps · 6 Mbps",false,()->{
+            box.dismiss();
+            draft.resolution=draft.resolution==0?720:Math.min(720,draft.resolution);
+            draft.fps=draft.fps==0?30:Math.min(30,draft.fps);
+            draft.bitrate=draft.bitrate==0?6:Math.min(6,draft.bitrate);
+            studio.qualityLabel();persist();export(false);
+        });
+        String diagnostic=details;
+        button(page,"Technical details",false,()->{
+            LinearLayout inner=column();Dialog report=panel("Export details",inner);
+            label(inner,diagnostic,14,180).setTextIsSelectable(true);report.show();
+        });
         box.show();
     }
     final Runnable progress=new Runnable(){
@@ -1928,19 +2042,28 @@ public class Editor extends Activity {
         jobProgress.setIndeterminate(true);
         jobStatus.setText(photo?"Capturing frame…":"Saving to Movies / Dahlia…");
         cancelExport.setVisibility(View.GONE);
+        if(!photo){
+            try{temp=ExportRecovery.complete(temp);}
+            catch(Exception error){exportProblem("Finalize render",error);return;}
+        }
         File file=temp;
+        if(!photo){temp=null;ExportRecovery.publishing.add(file);}
         int p=Math.min(strip.getProgress(),duration-1);
         Layer[] layers=stage.layers.clone();
         Draft current=draft;
         io.execute(()->{
             try{
                 if(photo)Render.cover(this,current,p,layers,file);
-                Render.publish(this,file,photo);
+                Render.publish(getApplicationContext(),file,photo);
+                file.delete();
                 main.post(()->{Diagnostics.end(photo?"Save thumbnail":"Export and save video",exportStarted);finishJob(photo?"Saved to Pictures / Dahlia":"Saved to Movies / Dahlia");});
             } catch(Exception e){
                 android.util.Log.e("Dahlia","Save",e);
-                main.post(()->finishJob("Could not save. Check storage and source."));
-            } finally {file.delete();}
+                main.post(()->{
+                    finishJob(photo?"Could not save. Check storage and source.":"Gallery save failed. Render kept.");
+                    if(!photo)ExportRecovery.show(this);
+                });
+            } finally {if(photo)file.delete();else ExportRecovery.publishing.remove(file);}
         });
     }
     void finishJob(String text){
@@ -1963,7 +2086,9 @@ public class Editor extends Activity {
     }
     void leave(){
         pause();
-        persist();prefs().edit().remove("active").apply();home();
+        persist();
+        if(drafts().dirty(draft.id)){saveOptions();return;}
+        prefs().edit().remove("active").apply();home();
     }
     @Override public void onBackPressed(){
         if(player==null)super.onBackPressed();else if(studio.composer!=null)studio.finishText(false);else if(studio.expanded)studio.toggleFull();else if(busy==null)leave();
@@ -1972,7 +2097,7 @@ public class Editor extends Activity {
     @Override protected void onPause(){if(voice!=null&&voice.recorder!=null)voice.finish(false);if(benchmark!=null)benchmark.cancel();if(shelf!=null)shelf.stopPlayer();pause();persist();super.onPause();}
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
-        state.putString("dahId",dahId);state.putBoolean("dahPortable",dahPortable);
+        state.putBoolean("dahLegacy",dahLegacy);state.putString("dahId",dahId);state.putBoolean("dahPortable",dahPortable);
         if(draft!=null)state.putString("draft",draft.id);
     }
     @Override protected void onDestroy(){
@@ -1980,7 +2105,7 @@ public class Editor extends Activity {
             Transformer active=transformer;transformer=null;
             active.cancel();
             if(temp!=null)temp.delete();
-        }
+        }else if(temp!=null&&temp.getName().endsWith(".part"))temp.delete();
         if(busy!=null)busy.dismiss();
         if(shelf!=null)shelf.page.d.dismiss();
         closePlayers();

@@ -15,34 +15,47 @@ final class Beats {
     }
     void stop(){if(e.detector!=null){e.detector.stopped=true;e.detector=null;}}
     void done(){stop();box.dismiss();e.update();}
+    void correct(double factor){
+        double next=mix.bpm*factor;
+        if(next<30||next>300){e.toast("Tempo must stay within 30–300 BPM.");return;}
+        stop();box.dismiss();
+        e.applyBeats(Rhythm.grid(e.duration,next,mix.anchor),next,mix.anchor,false);
+    }
     void show(){
         e.pause();
         e.label(page,mix.beats.size()+" markers · "+e.time(at),15,38);
         CheckBox snap=new CheckBox(e);snap.setText("Snap to beats");snap.setTextColor(e.palette.text);
         snap.setChecked(mix.snap);page.addView(snap);
         snap.setOnCheckedChangeListener((v,on)->{mix.snap=on;e.persist();});
+        if(mix.bpm>0){
+            e.label(page,String.format(Locale.US,"Tempo · %.1f BPM",mix.bpm),15,38);
+            LinearLayout adjust=e.row(page);
+            e.button(adjust,"÷2 tempo",false,()->correct(.5));
+            e.button(adjust,"×2 tempo",false,()->correct(2));
+        }
         if(e.song!=null){
-            e.slider(page,"Detection sensitivity",mix.sensitivity,0,v->mix.sensitivity=v);
-            e.label(page,"Choose a mode to replace the beat markers. Manual timeline bookmarks stay.",14,54);
+            e.slider(page,"Detection sensitivity",mix.sensitivity,0,v->{stop();mix.sensitivity=v;});
+            e.label(page,"Higher sensitivity finds quieter hits. BPM grid estimates a steady tempo. Transients follow sharp attacks, Bass follows low hits and Snare range follows higher hits.",14,108);
+            CheckBox replace=new CheckBox(e);replace.setText("Replace manual beats too");replace.setTextColor(e.palette.text);page.addView(replace);
             String[] names={"BPM grid","Transients","Bass","Snare range"};
             LinearLayout row=null;
             for(int i=0;i<4;i++){
                 if(i%2==0)row=e.row(page);
-                int mode=i;e.button(row,names[i],i==0,()->{box.dismiss();e.detectBeats(mode);});
+                int mode=i;e.button(row,names[i],i==0,()->{box.dismiss();e.detectBeats(mode,replace.isChecked());});
             }
         }
         e.button(page,"Tap tempo or enter BPM",false,()->{box.dismiss();tempo();});
         LinearLayout edit=e.row(page);
         e.button(edit,"Add here",true,()->{
             if(mix.beats.size()>=10000){e.toast("Marker limit reached.");return;}
-            mix.beats.add(at);done();
+            mix.beats.add(at);mix.manual.add(at);done();
         });
         Integer a=mix.beats.floor(at),b=mix.beats.ceiling(at);
         Integer near=a==null?b:b==null||at-a<=b-at?a:b;
         if(near!=null){
-            e.button(edit,"Delete nearest",false,()->{mix.beats.remove(near);done();});
+            e.button(edit,"Delete nearest",false,()->{mix.manual.remove(near);mix.beats.remove(near);done();});
             e.button(page,"Move "+e.time(near)+" to playhead",false,()->{
-                mix.beats.remove(near);mix.beats.add(at);done();
+                mix.manual.remove(near);mix.beats.remove(near);mix.beats.add(at);mix.manual.add(at);done();
             });
             LinearLayout nav=e.row(page);
             for(int sign:new int[]{-1,1})e.button(nav,sign<0?"‹ Previous":"Next ›",false,()->{
@@ -50,14 +63,14 @@ final class Beats {
                 if(t==null||t>e.duration){e.toast("No further beat.");return;}
                 box.dismiss();e.seek(t);new Beats(e).show();
             });
-            e.button(page,"Clear beat markers",false,()->{mix.beats.clear();done();});
+            e.button(page,"Clear beat markers",false,()->{mix.clearBeats();done();});
         }
         if(e.detector!=null)e.button(page,"Cancel analysis",false,this::done);
         box.setOnDismissListener(x->{if(e.draft!=null)e.persist();});box.show();
     }
     void tempo(){
         LinearLayout p=e.column();Dialog d=e.panel("Tempo",p);
-        e.label(p,"Tap in rhythm or enter 30–300 BPM. The grid aligns to the playhead and replaces existing beats.",14,80);
+        e.label(p,"Tap in rhythm or enter 30–300 BPM. The grid aligns to the playhead and keeps manual markers.",14,80);
         EditText field=new EditText(e);field.setTextColor(e.palette.text);
         field.setInputType(8194);field.setText("120");field.setSelectAllOnFocus(true);p.addView(field);
         ArrayList<Long> taps=new ArrayList<>();
@@ -72,7 +85,7 @@ final class Beats {
             double bpm=0;
             try{bpm=Double.parseDouble(field.getText().toString().replace(',','.'));}catch(Exception ignored){}
             if(!(bpm>=30&&bpm<=300)){e.toast("Enter 30–300 BPM.");return;}
-            stop();mix.beats.clear();mix.beats.addAll(Rhythm.grid(e.duration,bpm,at));d.dismiss();e.update();
+            stop();d.dismiss();e.applyBeats(Rhythm.grid(e.duration,bpm,at),bpm,at,false);
         });
         d.show();
     }

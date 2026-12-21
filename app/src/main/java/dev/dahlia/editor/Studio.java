@@ -94,7 +94,10 @@ final class Studio extends ViewGroup {
         header.setPadding(dp(4),0,dp(10),0);
         header.addView(key("Back to projects",BACK,false,e::leave),dp(48),dp(48));
         header.addView(key("Editor guide",HELP,false,e::editorGuide),dp(48),dp(48));
-        header.addView(new Space(e),new LinearLayout.LayoutParams(0,1,1));
+        e.saveState=new TextView(e);e.saveState.setTextSize(11);e.saveState.setGravity(Gravity.CENTER);
+        e.saveState.setContentDescription("Draft status and recovery");
+        e.saveState.setOnClickListener(v->e.saveOptions());
+        header.addView(e.saveState,new LinearLayout.LayoutParams(0,dp(48),1));
         quality=key("Resolution",null,false,e::chooseQuality);
         quality.setTextSize(13);quality.setTypeface(Typeface.DEFAULT_BOLD);
         quality.setBackground(surface(0xff302239,11));

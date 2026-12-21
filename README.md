@@ -1,3 +1,26 @@
+# Dahlia 26.0.17.1 — Reliability and recovery
+
+- Place keyframes on adjacent frames, even on long clips.
+- Recover up to three earlier edits and retry failed draft saves.
+- Detect tempos from 30 to 300 BPM and keep hand-placed beat markers.
+- Retry saving a completed video to the gallery without rendering again.
+- Share full-precision projects and presets or export a compatible copy for 17.0.
+- Keep motion aligned through speed sections, trims and freeze frames.
+
+Back up important projects as portable .dah files before updating. This version migrates local drafts to new storage. Older releases cannot read the migrated app data.
+
+Known limitation — Beat detection can pick half or double the intended tempo. Use ×2 or ÷2 in Beat markers to correct the grid.
+
+### Editing and recovery
+
+Tap the save status beside the editor guide for Retry save, Save as copy and previous edits. A failed write leaves the latest in-memory edit available for retry while the process lives. After process loss only verified saves are recoverable. Original media must remain accessible. Completed renders pending gallery publication appear on Home. Interrupted encodes restart from the beginning.
+
+Beat markers support ×2 and ÷2 for known tempos. Markers placed or moved by hand survive analysis by default. Existing projects without marker provenance treat old beats as manual. Use Replace manual beats too to regenerate them.
+
+### Sharing
+
+Project and preset exports default to version 2. A motion array stores its easing curve, the string `Dahlia-ticks-v2`, then pose arrays with normalized integer times from 0 to 1,000,000,000,000. Version 1 arrays omit the tag and use 0–1000. Both are readable. The 17.0 export option rounds a detached copy and reports collisions before sharing. At merged positions the last pose wins.
+
 # Dahlia 26.0.17.0 — Layers and keyframes
 
 Dahlia is a video editor for Android 10 and newer. This release adds keyframes, editable easing curves and motion presets. Share projects as .dah files and animation presets as .ptl files.

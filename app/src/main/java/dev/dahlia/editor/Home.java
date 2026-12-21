@@ -48,6 +48,12 @@ final class Home extends LinearLayout {
         }
     }
 
+    TextView pending;
+    void refreshPending(){
+        int count=ExportRecovery.pending(editor).length;
+        pending.setText("Completed renders · "+count+" · Save or discard");
+        pending.setVisibility(count>0?VISIBLE:GONE);
+    }
     Home(Editor e){
         super(e);
         editor=e;WHITE=e.palette.text;MUTED=e.palette.muted;
@@ -75,6 +81,8 @@ final class Home extends LinearLayout {
         gear.setBackground(ripple(24));brand.addView(gear,dp(48),dp(48));
         brand.setPadding(dp(2),dp(2),dp(3),dp(14));
         addView(brand,MATCH_PARENT,WRAP_CONTENT);
+        pending=text("",15,e.palette.accent);pending.setGravity(Gravity.CENTER);
+        pending.setOnClickListener(v->ExportRecovery.show(editor));addView(pending,MATCH_PARENT,dp(48));refreshPending();
 
         list=new ListView(e){
             @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
@@ -209,7 +217,7 @@ final class Home extends LinearLayout {
             catch(Exception err){
                 try{
                     String id=entry.getKey();
-                    Draft backup=Draft.read(id,editor.prefs().getString("backup:"+id,""));
+                    Draft backup=Draft.read(id,editor.drafts().backup(id));
                     Entry fallback=new Entry(backup);
                     fallback.recovery=true;
                     items.add(fallback);
@@ -358,7 +366,7 @@ final class Home extends LinearLayout {
             more.setBackground(ripple(24));addView(more,dp(48),dp(48));
         }
         void bind(Entry item){
-            name.setText((item.project!=null&&Workspace.star(editor,item.project)?"★ ":"")+item.name);
+            name.setText((item.project!=null&&editor.drafts().dirty(item.project.id)?"Save failed · ":"")+(item.project!=null&&Workspace.star(editor,item.project)?"★ ":"")+item.name);
             boolean file=item.project==null;
             int clips=file?0:item.project.timeline.clips.size();
             String kind=file?(item.mime.startsWith("image/")?"Cover":"Video"):clips+(clips==1?" clip":" clips");
@@ -375,6 +383,7 @@ final class Home extends LinearLayout {
                 thumbnail(item,image);
                 return;
             }
+            setContentDescription(!file&&editor.drafts().dirty(item.project.id)?"Save failed. Open project to retry.":null);
             setOnClickListener(v->{if(file)external(item,false);else editor.open(item.project);});
             more.setContentDescription((file?"Share ":"Manage ")+item.name);
             more.setOnClickListener(v->{if(file)external(item,true);else editor.manage(item.project);});

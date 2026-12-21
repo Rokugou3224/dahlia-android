@@ -73,8 +73,8 @@ final class Wave {
                 return !stopped;
             }
         }catch(Exception ignored){}finally{
-            if(codec!=null)codec.release();
-            extractor.release();
+            try{if(codec!=null)codec.release();}catch(RuntimeException ignored){}
+            try{extractor.release();}catch(RuntimeException ignored){}
         }
         return false;
     }

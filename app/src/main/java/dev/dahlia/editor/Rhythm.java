@@ -71,16 +71,25 @@ final class Rhythm {
             return hits;
         }
         if(hits.size()<4)return new TreeSet<>();
+        // A uniform click track gives a more accurate period than quantized lag peaks.
+        double interval=(hits.last()-hits.first())/(double)(hits.size()-1);
+        int index=0;
+        boolean uniform=true;
+        for(int time:hits)if(Math.abs(time-hits.first()-index++*interval)>12){uniform=false;break;}
+        if(uniform&&interval>=199&&interval<=2001){
+            bpm=Math.max(30,Math.min(300,Math.round(600000/interval)/10.));
+            phase=hits.first();return grid(duration,bpm,phase);
+        }
         // Correlate up to two minutes, then refine against multiple periods.
         int size=Math.min(12000,n);
-        double[] corr=new double[700];
+        double[] corr=new double[1602];
         for(int k=1;k<corr.length&&k<size/2;k++){
             for(int i=k;i<size;i++)corr[k]+=on[i]*on[i-k];
             corr[k]/=size-k;
         }
         double best=0;
         bpm=0;phase=0;
-        for(int q=700;q<=1850;q++){
+        for(int q=300;q<=3000;q++){
             double step=60000.0/q,score=0;
             for(int h=1;h<=8;h++){
                 int k=(int)Math.round(step*h);

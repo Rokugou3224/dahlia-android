@@ -10,7 +10,10 @@ import java.nio.ByteBuffer;
 
 final class MusicMix {
     final TreeMap<Integer,Integer> volume=new TreeMap<>();
-    final TreeSet<Integer> beats=new TreeSet<>();
+    final TreeSet<Integer> beats=new TreeSet<>(),manual=new TreeSet<>();
+    double bpm;
+    int anchor;
+    void clearBeats(){beats.clear();manual.clear();bpm=0;anchor=0;}
     final int[] bands=new int[3];
     int duck,sensitivity=50;
     boolean snap=true;
@@ -18,7 +21,7 @@ final class MusicMix {
     JSONObject data()throws JSONException{
         JSONArray keys=new JSONArray();
         for(Map.Entry<Integer,Integer> p:volume.entrySet())keys.put(new JSONArray().put(p.getKey()).put(p.getValue()));
-        return new JSONObject().put("snap",snap).put("sense",sensitivity).put("levels",keys).put("beats",new JSONArray(beats)).put("duck",duck).put("eq",new JSONArray(bands));
+        return new JSONObject().put("manual",new JSONArray(manual)).put("bpm",bpm).put("anchor",anchor).put("snap",snap).put("sense",sensitivity).put("levels",keys).put("beats",new JSONArray(beats)).put("duck",duck).put("eq",new JSONArray(bands));
     }
     void read(JSONObject o)throws JSONException{
         if(o==null)return;
@@ -35,6 +38,14 @@ final class MusicMix {
         a=o.getJSONArray("beats");
         if(a.length()>10000)throw new JSONException("Too many beats");
         for(int i=0;i<a.length();i++)if(a.getInt(i)>=0)beats.add(a.getInt(i));
+        JSONArray marked=o.optJSONArray("manual");
+        if(marked==null)manual.addAll(beats);
+        else{
+            if(marked.length()>10000)throw new JSONException("Too many manual markers");
+            for(int i=0;i<marked.length();i++)if(beats.contains(marked.getInt(i)))manual.add(marked.getInt(i));
+        }
+        double tempo=o.optDouble("bpm",0);bpm=tempo>=30&&tempo<=300?tempo:0;
+        anchor=Math.max(0,o.optInt("anchor"));
     }
     float level(int ms){
         if(volume.isEmpty())return 1;

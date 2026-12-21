@@ -32,7 +32,7 @@ public class HomeTest {
     }
     @Test public void newProjectAndTabs(){
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
-        e.drafts().edit().clear().commit();e.home();
+        e.drafts().live.clear();e.home();
         for(int[] s:new int[][]{{320,540},{780,360},{360,780}}){
             layout(e,s[0],s[1]);
             FrameLayout hero=(FrameLayout)find(e.root,"New project. Choose one or more videos");
@@ -60,12 +60,12 @@ public class HomeTest {
     @Test public void savedProjects(){
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
         try{
-            e.drafts().edit().clear().commit();
+            e.drafts().live.clear();
             for(int i=1;i<=3;i++){
                 Draft d=new Draft();d.width=1920;d.height=1080;
                 d.name="Project "+i;d.updated=i;
                 d.timeline=new Timeline(Collections.singletonList(new Timeline.Clip("content://test/a",0,1500)));
-                e.drafts().edit().putString(d.id,d.encode()).commit();
+                e.drafts().live.put(d.id,d.encode());
             }
             e.home();layout(e,360,780);
             View first=find(e.root,"Project 3");
@@ -76,7 +76,7 @@ public class HomeTest {
             ((View)first.getParent().getParent()).performClick();
             assertEquals("Project 3",e.draft.name);
         }catch(Exception err){throw new AssertionError(err);}
-        finally{e.home();e.drafts().edit().clear().commit();}
+        finally{e.home();e.drafts().live.clear();}
     }
 
     @Test @Config(sdk={29,33,34,35}) public void animations(){

@@ -179,7 +179,7 @@ public class BugSweepTest {
     }
     @Test public void workspacePreviewAndStorage()throws Exception{
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
-        Draft d=Benchmark.project();e.drafts().edit().putString(d.id,d.encode()).apply();
+        Draft d=Benchmark.project();e.drafts().live.put(d.id,d.encode());
         e.prefs().edit().putString("folder:"+d.id,"Films").putBoolean("star:"+d.id,true)
           .putString(Benchmark.LAST,"Editing guide · 720p · 30 fps").apply();
         assertTrue(Workspace.star(e,d));assertTrue(Workspace.folders(e).contains("Films"));
@@ -274,7 +274,7 @@ public class BugSweepTest {
         panel.repeat(true);
         assertEquals(1.4f,panel.track().get(500).scale,.001);
         assertEquals(1f,panel.track().get(1000).scale,.001);
-        assertEquals(500,panel.nearest(507));assertEquals(520,panel.nearest(520));
+        assertEquals(500*Keys.UNIT,panel.nearest(507*Keys.UNIT));assertEquals(520*Keys.UNIT,panel.nearest(520*Keys.UNIT));
         panel.load(Keys.preset(0));panel.repeat(false);
         assertEquals(1f,panel.track().get(500).scale,.001);
         assertNotNull(find(panel.page,"Save .ptl"));
@@ -607,7 +607,7 @@ public class BugSweepTest {
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
         e.open(Benchmark.project());e.seek(0);
         KeyPanel box=new KeyPanel(e,0,null);
-        box.open();box.toggle.performClick();box.jump(1000);box.change(135);
+        box.open();box.toggle.performClick();box.jump(Keys.END);box.change(135);
         assertEquals(.35,e.stage.pose.x,.001);
         box.save=true;box.finish();box.dialog.setOnDismissListener(null);box.dialog.dismiss();
         assertEquals(2,e.draft.timeline.clips.get(0).look.keys.points.size());

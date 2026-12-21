@@ -90,7 +90,12 @@ final class Draft {
                 (float)c.optDouble(4,1),c.optInt(5),c.optBoolean(6),c.optBoolean(7),c.optInt(8),c.optInt(9),(float)c.optDouble(10,0),(float)c.optDouble(11,0),c.optBoolean(12),Look.read(c.optJSONArray(13))));
         }
         d.timeline=new Timeline(clips);
-        for(int i=0;i<d.layers.length;i++)d.layers[i]=j.optJSONObject("layer"+i);
+        for(int i=0;i<d.layers.length;i++){
+            d.layers[i]=j.optJSONObject("layer"+i);
+            // Reject damaged motion data here, before any asynchronous image callback.
+            if(d.layers[i]!=null&&d.layers[i].has("keys"))
+                Keys.read(d.layers[i].getJSONArray("keys"));
+        }
         d.sticker=j.optString("sticker");
         d.resolution=j.optInt("resolution",0);
         d.mix.read(j.optJSONObject("mix"));

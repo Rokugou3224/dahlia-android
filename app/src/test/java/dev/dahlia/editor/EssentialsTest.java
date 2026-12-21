@@ -297,7 +297,7 @@ public class EssentialsTest {
             e.step(false);assertEquals(0,e.stage.layers[5].angle,0);
             e.step(false);assertNull(e.stage.layers[5]);
             e.step(true);assertEquals("Second",e.draft.content(5));
-            assertTrue(e.prefs().contains("backup:"+d.id));
+            e.drafts().disk.submit(()->{}).get();assertNotNull(e.drafts().backup(d.id));
             e.step(false);e.toggleMarker();assertTrue(e.journal.future.isEmpty());
             e.leave();e.duplicate(d);assertTrue(e.drafts().getAll().size()>=2);
         }finally{e.home();}

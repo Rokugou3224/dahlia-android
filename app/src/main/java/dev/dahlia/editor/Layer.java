@@ -13,7 +13,7 @@ final class Layer {
     boolean animatedMask(){return mask!=0 && opening!=closing;}
     boolean needsCanvas(){return fx.parent>=0 || fx.blend!=0 || fx.key!=0 || mask!=0 || (blur>0 && motion().points.size()>1);}
     float aperture(int ms,int total){
-        float t=Keys.tick((long)ms-start,Math.min(end,total)-start)/1000f;
+        float t=Keys.tick((long)ms-start,Math.min(end,total)-start)/(float)Keys.END;
         return (opening+(closing-opening)*t)/100f;
     }
     int exposureStart(int ms){return Math.max(start,ms-Math.round(blur*.4f));}

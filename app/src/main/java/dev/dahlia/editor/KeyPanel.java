@@ -13,7 +13,7 @@ final class KeyPanel {
     final int index,start,length;
     final Timeline.Clip clip;
     final Stage stage;
-    final TreeMap<Integer,Keys.Pose> points;
+    final TreeMap<Long,Keys.Pose> points;
     final Dialog dialog;
     final LinearLayout page;
     final SeekBar clock,control;
@@ -22,7 +22,7 @@ final class KeyPanel {
     static final String[] names={"X","Y","Scale","Turn","Alpha"};
     static final String[] labels={"Horizontal offset","Vertical offset","Scale","Rotation","Opacity"};
     static final int[] low={-100,-100,10,-720,0},high={100,100,300,720,100};
-    int tick,property;
+    long tick; int property; boolean legacy;
     Easing curve;
     boolean dirty,save;
     KeyPanel(Editor editor,int i,Layer target){
@@ -33,27 +33,27 @@ final class KeyPanel {
         length=clip!=null?clip.length:Math.max(1,Math.min(e.duration,layer.end)-start);
         Keys keys=clip!=null?clip.look.keys:layer.keys;
         points=new TreeMap<>(keys.points);curve=keys.curve;
-        tick=Keys.tick(e.strip.getProgress()-start,length);
+        tick=matching(Keys.tick(e.strip.getProgress()-start,length));
         page=e.column();dialog=e.panel("Keyframes",page);
         stamp=e.label(page,"",14,30);
-        clock=bar("Keyframe time");clock.setMax(1000);
+        clock=bar("Keyframe time");clock.setMax(Math.max(1,length-1));
         CheckBox snap=new CheckBox(e);snap.setText("Snap to nearby keys");snap.setChecked(true);
         snap.setTextColor(stamp.getTextColors());
-        e.listen(clock,pos->jump(snap.isChecked()?nearest(pos):pos));
+        e.listen(clock,pos->{long time=Keys.tick(pos,length);jump(snap.isChecked()?nearest(time):time);});
         LinearLayout steps=e.row(page);
         for(int sign:new int[]{-1,1})e.button(steps,sign<0?"− 1 frame":"+ 1 frame",false,()->{
             int ms=Math.max(start,Math.min(start+length-1,QuickEdits.step(e.strip.getProgress(),e.gridFps(),sign,e.duration)));
-            tick=Keys.tick(ms-start,length);clock.setProgress(tick);e.seek(ms);refresh();
+            tick=matching(Keys.tick(ms-start,length));clock.setProgress(ms-start);e.seek(ms);refresh();
         });
         page.addView(snap);
         LinearLayout nav=e.row(page);
-        e.button(nav,"‹ Prev",false,()->{Integer k=points.lowerKey(tick);jump(k==null?0:k);});
+        e.button(nav,"‹ Prev",false,()->{Long k=points.lowerKey(tick);jump(k==null?0:k);});
         toggle=e.button(nav,"Add",true,()->{
             if(points.containsKey(tick))points.remove(tick);
             else points.put(tick,track().get(tick));
             dirty=true;refresh();
         });
-        e.button(nav,"Next ›",false,()->{Integer k=points.higherKey(tick);jump(k==null?1000:k);});
+        e.button(nav,"Next ›",false,()->{Long k=points.higherKey(tick);jump(k==null?Keys.END:k);});
         LinearLayout row=e.row(page);
         for(int j=0;j<tabs.length;j++){
             int n=j;
@@ -75,7 +75,12 @@ final class KeyPanel {
         e.button(repeats,"Loop ×2",false,()->repeat(false));
         e.button(repeats,"Ping-pong",false,()->repeat(true));
         LinearLayout files=e.row(page);
-        e.button(files,"Save .ptl",false,()->pick(390));
+        e.button(files,"Save .ptl",false,()->{legacy=false;pick(390);});
+        e.button(page,"Export .ptl for Dahlia 17.0",false,()->{
+            try{Legacy loss=new Legacy();loss.convert(track().data());
+                loss.confirm(e,()->{legacy=true;pick(390);});}
+            catch(Exception ex){e.toast("Cannot convert preset.");}
+        });
         e.button(files,"Open .ptl",false,()->pick(391));
         e.label(page,"Set a starting point, move through time, then adjust a value to add another point. Done saves. Back cancels.",13,64);
         dialog.findViewById(android.R.id.button1).setOnClickListener(v->{save=true;dialog.dismiss();});
@@ -91,9 +96,9 @@ final class KeyPanel {
         if(start>=e.duration){e.toast("Layer is outside the project.");return;}
         e.pause();jump(tick);dialog.show();
     }
-    void jump(int t){
-        tick=t;clock.setProgress(t);
-        e.seek(start+Math.round((length-1)*(t/1000f)));
+    void jump(long t){
+        tick=t;clock.setProgress(Keys.ms(t,length));
+        e.seek(start+Keys.ms(t,length));
         refresh();
     }
     void change(int progress){
@@ -160,13 +165,18 @@ final class KeyPanel {
         }
         d.show();
     }
-    int nearest(int t){
-        Integer a=points.floorKey(t),b=points.ceilingKey(t);
-        int n=a==null?t:a;
+    long matching(long t){
+        long near=nearest(t);
+        return Keys.ms(near,length)==Keys.ms(t,length)?near:t;
+    }
+    long nearest(long t){
+        Long a=points.floorKey(t),b=points.ceilingKey(t);
+        long n=a==null?t:a;
         if(b!=null&&(a==null||b-t<t-a))n=b;
-        return Math.abs(n-t)<=10?n:t;
+        return Math.abs(n-t)<=Math.min(Keys.END/100,Keys.tick(80,length))?n:t;
     }
     void repeat(boolean ping){
+        if(points.size()>2046){e.toast("Too many keys to repeat. Split the animation first.");return;}
         if(points.size()<2){e.toast("Add two keys first.");return;}
         try{load(track().twice(ping));jump(0);}
         catch(IllegalArgumentException ex){e.toast("Keys too close together to repeat.");}
@@ -182,31 +192,37 @@ final class KeyPanel {
     }
     static Keys parse(String json)throws Exception{
         JSONObject obj=new JSONObject(json);
-        if(!"Dahlia Petal".equals(obj.getString("format"))||obj.getDouble("version")!=1)throw new IOException();
+        if(!"Dahlia Petal".equals(obj.getString("format"))||(obj.getDouble("version")!=1&&obj.getDouble("version")!=2))throw new IOException();
         JSONArray data=obj.getJSONArray("keys");
-        if(data.length()<2||data.length()>1002||data.getJSONArray(0).length()!=4)throw new IOException();
+        int first=obj.getInt("version")==2?2:1;
+        if((first==2)!=Keys.TAG.equals(data.opt(1))||data.length()<=first||data.getJSONArray(0).length()!=4)throw new IOException();
         for(int j=0;j<4;j++){
             double f=data.getJSONArray(0).getDouble(j);
             if(!(f>=0&&f<=1))throw new IOException();
         }
-        for(int i=1;i<data.length();i++){
+        for(int i=first;i<data.length();i++){
             JSONArray p=data.getJSONArray(i);
-            if(p.length()!=6||p.getDouble(0)!=p.getInt(0))throw new IOException();
+            if(p.length()!=6||p.getDouble(0)!=p.getLong(0))throw new IOException();
         }
         Keys keys=Keys.read(data);
-        if(keys.points.size()!=data.length()-1)throw new IOException();
+        if(keys.points.size()!=data.length()-first)throw new IOException();
         return keys;
     }
     static String encode(Keys keys)throws Exception{
-        return new JSONObject().put("format","Dahlia Petal").put("version",1).put("keys",keys.data()).toString();
+        return encode(keys,false);
+    }
+    static String encode(Keys keys,boolean old)throws Exception{
+        JSONArray data=keys.data();
+        if(old)data=(JSONArray)new Legacy().convert(data);
+        return new JSONObject().put("format","Dahlia Petal").put("version",old?1:2).put("keys",data).toString();
     }
     void document(int code,android.net.Uri uri){
-        Keys current=track();
+        Keys current=track();boolean old=legacy;
         new Thread(()->{
             try{
                 if(code==390){
                     try(OutputStream out=e.getContentResolver().openOutputStream(uri,"wt")){
-                        out.write(encode(current).getBytes("UTF-8"));
+                        byte[] bytes=encode(current,old).getBytes("UTF-8");if(bytes.length>262144)throw new IOException();out.write(bytes);
                     }
                     e.runOnUiThread(()->e.toast("Saved animation."));
                 }else{

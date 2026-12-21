@@ -50,7 +50,7 @@ public class HuntTest {
  }
  @Test public void malformed(){
   Editor e=Robolectric.buildActivity(Editor.class).setup().get();
-  e.drafts().edit().putString("damaged","{oops").apply();e.home();
+  e.drafts().live.put("damaged","{oops");e.home();
   assertEquals("{oops",e.drafts().getString("damaged",null));
  }
  @Test public void repeatCancel(){
