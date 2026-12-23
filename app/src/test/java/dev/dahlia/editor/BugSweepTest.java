@@ -34,7 +34,7 @@ public class BugSweepTest {
         assertEquals(1,c.videoCompositorSettings.getOverlaySettings(1,9000000).getAlphaScale(),.001);
         StackTools.remove(e,2);e.seek(6500);e.dropOverlay(2);d.pip="";e.update();
         assertEquals(8200,e.duration);assertNotNull(e.upper);
-        e.leave();assertNull(e.upper);
+        e.leave();RecoveryTest.drain(e);assertNull(e.upper);
     }
     @Test public void oneShotVideoAndThreeSecondPhoto()throws Exception{
         Layer l=new Layer(320,180);l.place(850,0);
@@ -67,7 +67,7 @@ public class BugSweepTest {
         for(int a:new int[]{0,2,1})f.onTouchEvent(MotionEvent.obtain(30,40,a,f.x(a==0?2000:2500),y,0));
         assertEquals(1500,l.start,1);assertEquals(4000,l.end,2);
         for(int a:new int[]{0,1})f.onTouchEvent(MotionEvent.obtain(50,60,a,f.x(500),y,0));
-        assertNull(f.selected);e.leave();
+        assertNull(f.selected);e.leave();RecoveryTest.drain(e);
     }
     @Test public void duplicateResetsMotionAndClearsPreviousStill()throws Exception{
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
@@ -80,7 +80,7 @@ public class BugSweepTest {
         e.showTime(c.length);
         assertNull(e.stage.still.getDrawable());assertSame(d.timeline.clips.get(1),e.blurFeed.clip);
         assertEquals(80,Draft.read(d.id,d.encode()).timeline.clips.get(1).look.blur.strength);
-        e.leave();
+        e.leave();RecoveryTest.drain(e);
     }
     @Test public void driftCorrectionDoesNotMagnifyOvershoot(){
         assertEquals(1,AudioSync.rate(-50,1.025f),.0001);
@@ -113,7 +113,7 @@ public class BugSweepTest {
         f.tiles.put("test",android.graphics.Bitmap.createBitmap(32,32,android.graphics.Bitmap.Config.ARGB_8888));
         e.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW);
         assertNull(f.tiles.get("test"));assertEquals(2,e.draft.sounds.size());
-        e.voice=new Voice(e);e.sampling=true;e.leave();assertNull(e.voice);assertFalse(e.sampling);
+        e.voice=new Voice(e);e.sampling=true;e.leave();RecoveryTest.drain(e);assertNull(e.voice);assertFalse(e.sampling);
     }
     @Test public void boundedHistoryRoundTrip()throws Exception{
         Journal j=new Journal();Draft d=Benchmark.project();
@@ -199,7 +199,7 @@ public class BugSweepTest {
         assertNull(find(e.studio.buttons,"Frames"));assertNotNull(find(e.studio.buttons,"Customize"));
         assertNotNull(find(e.studio.toolbar,"Assets"));
         e.studio.customize();ShadowDialog.getLatestDialog().dismiss();
-        e.leave();
+        e.leave();RecoveryTest.drain(e);
     }
     @Test public void beatEditorAndPreferences()throws Exception{
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
@@ -210,7 +210,7 @@ public class BugSweepTest {
         Draft copy=Draft.read("beats",d.encode());assertFalse(copy.mix.snap);assertEquals(87,copy.mix.sensitivity);
         assertEquals(1501,e.strip.snap(1501));d.mix.snap=true;
         e.prefs().edit().putBoolean("Snap to cuts and markers",false).apply();
-        assertEquals(1500,e.strip.snap(1501));e.leave();
+        assertEquals(1500,e.strip.snap(1501));e.leave();RecoveryTest.drain(e);
     }
     @Test public void compactTracks(){
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();e.open(Benchmark.project());
@@ -223,7 +223,7 @@ public class BugSweepTest {
         e.studio.clipTools();e.studio.toolbar.getChildAt(0).performClick();
         Dialog d=ShadowDialog.getLatestDialog();View root=d.getWindow().getDecorView();
         for(String name:new String[]{"Text","Sticker","＋   Add image","＋   Video overlay"})assertNotNull(find(root,name));
-        d.dismiss();e.leave();
+        d.dismiss();e.leave();RecoveryTest.drain(e);
     }
     @Test public void beatAndAutomation()throws Exception{
         Rhythm w=new Rhythm(1000);
@@ -258,7 +258,7 @@ public class BugSweepTest {
         assertNotNull(find(box.getWindow().getDecorView(),"Chroma key · Blue"));
         box.dismiss();e.stage.layers[2]=null;
         e.audioPanel();box=ShadowDialog.getLatestDialog();
-        assertNotNull(find(box.getWindow().getDecorView(),"Record voice"));box.dismiss();e.leave();
+        assertNotNull(find(box.getWindow().getDecorView(),"Record voice"));box.dismiss();e.leave();RecoveryTest.drain(e);
     }
     @Test public void petalRoundtrip()throws Exception{
         for(int i=0;i<12;i++){
@@ -278,7 +278,7 @@ public class BugSweepTest {
         panel.load(Keys.preset(0));panel.repeat(false);
         assertEquals(1f,panel.track().get(500).scale,.001);
         assertNotNull(find(panel.page,"Save .ptl"));
-        panel.dialog.dismiss();e.leave();
+        panel.dialog.dismiss();e.leave();RecoveryTest.drain(e);
     }
     @Test public void generatedLayerRoundtrip() throws Exception{
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
@@ -296,7 +296,7 @@ public class BugSweepTest {
         assertEquals(0,StackTools.grade(e.stage.layers[23],300).value(2));
         e.layersPanel();
         assertNotNull(find(ShadowDialog.getLatestDialog().getWindow().getDecorView(),"Shape 1"));
-        ShadowDialog.getLatestDialog().dismiss();e.leave();
+        ShadowDialog.getLatestDialog().dismiss();e.leave();RecoveryTest.drain(e);
     }
     @Test @Config(sdk=34) @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     public void compositingPixels()throws Exception{
@@ -390,7 +390,7 @@ public class BugSweepTest {
             assertEquals(mode!=0,e.blurFeed!=null);
             assertEquals(mode,look.zoom(2).tones(1,2).motion(1,300).withKeys(Keys.EMPTY).blur.mode);
         }
-        e.leave();
+        e.leave();RecoveryTest.drain(e);
     }
     @Test public void videoBlurBoundaries()throws Exception{
         assertFalse(VideoBlur.consecutive(Long.MIN_VALUE,0));
@@ -534,7 +534,7 @@ public class BugSweepTest {
         find(sheet,"Color").performClick();
         ShadowDialog.getLatestDialog().cancel();
         assertEquals(2,d.timeline.clips.get(0).speed,0);
-        assertEquals(1200,e.strip.getProgress());e.leave();
+        assertEquals(1200,e.strip.getProgress());e.leave();RecoveryTest.drain(e);
         assertTrue(Draft.read(d.id,e.drafts().getString(d.id,"")).timeline.clips.get(0).mute);
     }
     @Test public void resetTinyFade(){
@@ -544,7 +544,7 @@ public class BugSweepTest {
         e.settingsForClip(0,d.timeline.clips.get(0));
         View sheet=ShadowDialog.getLatestDialog().getWindow().getDecorView();
         find(sheet,"Reset fades").performClick();find(sheet,"Done").performClick();
-        assertEquals(0,d.timeline.clips.get(0).fadeIn);e.leave();
+        assertEquals(0,d.timeline.clips.get(0).fadeIn);e.leave();RecoveryTest.drain(e);
     }
 
     @Test public void overlayDoesNotInheritMainFade(){
@@ -568,7 +568,7 @@ public class BugSweepTest {
         e.replace(0,d.timeline.clips.get(0).with(1,90,false,false,0,0));
         sheet.findViewById(android.R.id.button1).performClick();
         assertEquals(90,d.timeline.clips.get(0).rotation);assertEquals(1,d.timeline.clips.get(0).speed,0);
-        e.leave();
+        e.leave();RecoveryTest.drain(e);
     }
 
     @Test public void keyTimingAndDraft() throws Exception {

@@ -24,6 +24,22 @@ final class Stage extends FrameLayout {
     Layer preview;
     private Layer drag;
     boolean guides=true;
+    int tolerance=5;
+    float aligned(float value,boolean horizontal){
+        float extent=horizontal?getWidth():getHeight();
+        float radius=tolerance*getResources().getDisplayMetrics().density/extent;
+        float best=value;
+        RectF box=drag.bounds(getWidth(),getHeight());
+        float half=(horizontal?box.width():box.height())/(2*extent);
+        for(Layer l:layers)if(l!=null&&l!=drag&&l.visible(position)&&l!=StackTools.adjustment(layers)){
+            RectF target=l.bounds(getWidth(),getHeight(),l.pose(position,total));
+            float center=(horizontal?target.centerX():target.centerY())/extent;
+            float size=(horizontal?target.width():target.height())/(2*extent);
+            for(float t:new float[]{center,center-size+half,center+size-half,center-size-half,center+size+half})
+                if(t>=0&&t<=1&&Math.abs(value-t)<radius){best=t;radius=Math.abs(value-t);}
+        }
+        return Math.abs(value-.5f)<radius?.5f:best;
+    }
     private final Paint guide=new Paint(Paint.ANTI_ALIAS_FLAG);
     private void drawGuides(Canvas c){
         float w=c.getWidth(),h=c.getHeight();
@@ -42,11 +58,30 @@ final class Stage extends FrameLayout {
         Layer adj=StackTools.adjustment(layers);
         boolean apply=!before&&adj!=null && adj.visible(position);
         if(apply)c.saveLayer(0,0,getWidth(),getHeight(),StackTools.filter(adj,position));
-        super.dispatchDraw(c);
+        long time=getDrawingTime();
+        if(frameBox.getVisibility()==VISIBLE)drawChild(c,frameBox,time);
+        if(!before){
+            c.save();c.clipRect(canvas.getLeft(),canvas.getTop(),canvas.getRight(),canvas.getBottom());
+            int low=-1;
+            for(int slot:Rows.order(layers))if(Layer.video(slot)&&!layers[slot].hidden){
+                int high=Rows.rank(layers,slot);
+                artwork(c,low,high);
+                TextureView child=slot==2?inset:upper;
+                if(child.getVisibility()==VISIBLE)drawChild(c,child,time);
+                low=high;
+            }
+            artwork(c,low,Integer.MAX_VALUE);
+            c.restore();
+            if(canvas.getVisibility()==VISIBLE)drawChild(c,canvas,time);
+        }
         if(apply)c.restore();
     }
 
     void mainVisible(boolean visible){frameBox.setVisibility(visible?VISIBLE:INVISIBLE);}
+    void artwork(Canvas c,int low,int high){
+        c.save();c.translate(canvas.getLeft(),canvas.getTop());
+        StackTools.band(c,layers,canvas.getWidth(),canvas.getHeight(),position,total,composing?composingIndex:-1,low,high);c.restore();
+    }
     boolean before;
     void compare(boolean on){
         before=on;clip=null;canvas.setVisibility(on?INVISIBLE:VISIBLE);refresh();requestLayout();invalidate();
@@ -97,7 +132,7 @@ final class Stage extends FrameLayout {
         upper=new TextureView(context);upper.setOpaque(false);upper.setVisibility(INVISIBLE);addView(upper);
         canvas=new View(context){
             @Override protected void onDraw(Canvas c){
-                StackTools.draw(c,layers,getWidth(),getHeight(),position,total,composing?composingIndex:-1);
+                
                 if(drag!=null && guides)drawGuides(c);
                 if(composing && preview!=null)preview.draw(c,getWidth(),getHeight());
             }
@@ -106,9 +141,9 @@ final class Stage extends FrameLayout {
                 float x=e.getX(),y=e.getY();
                 switch(e.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:
-                        // The video overlay is drawn below every bitmap.
-                        for(int rank=layers.length-1;rank>=0;rank--){
-                            int i=rank==0?2:rank==1?Layer.SECOND:rank<=3?rank-2:rank-1;
+                        java.util.List<Integer> order=Rows.order(layers);
+                        for(int rank=order.size()-1;rank>=0;rank--){
+                            int i=order.get(rank);
                             Layer l=layers[i];
                             if(i==StackTools.ADJ || l==null || l.locked || !l.visible(position))continue;
                             RectF b=l.bounds(getWidth(),getHeight(),l.pose(position,total));
@@ -148,9 +183,7 @@ final class Stage extends FrameLayout {
                             drag.x=LayoutMath.clamp((x-dx)/getWidth(),0,1);
                             drag.y=LayoutMath.clamp((y-dy)/getHeight(),0,1);
                             if(guides){
-                                float radius=5*getResources().getDisplayMetrics().density;
-                                if(Math.abs(drag.x-.5f)*getWidth()<radius)drag.x=.5f;
-                                if(Math.abs(drag.y-.5f)*getHeight()<radius)drag.y=.5f;
+                                drag.x=aligned(drag.x,true);drag.y=aligned(drag.y,false);
                             }
                             refresh();
                         }
@@ -170,16 +203,16 @@ final class Stage extends FrameLayout {
     void time(int ms){
         int old=position;
         position=ms;
-        for(Layer l:layers)if(l!=null && (l.animatedMask()||l.motion().active()||l.opacity(old,total)!=l.opacity(ms,total) || l.visible(old)!=l.visible(ms))){refresh();break;}
+        for(Layer l:layers)if(l!=null && (l.cues!=null||l.animatedMask()||l.motion().active()||l.opacity(old,total)!=l.opacity(ms,total) || l.visible(old)!=l.visible(ms))){refresh();break;}
     }
     void refresh(){
-        if(StackTools.adjustment(layers)!=null)invalidate();
+        invalidate();
         canvas.invalidate();
         showVideo(inset,layers[2]);showVideo(upper,layers[Layer.SECOND]);
     }
     void showVideo(TextureView inset,Layer pip){
         inset.setVisibility(!before&&pip!=null && pip.visible(position)?VISIBLE:INVISIBLE);
-        if(pip!=null){inset.setRotation(pip.angle+pip.pose(position,total).angle);inset.setAlpha(pip.opacity(position,total));requestLayout();}
+        if(pip!=null){inset.setScaleX(pip.flipX?-1:1);inset.setScaleY(pip.flipY?-1:1);inset.setRotation(pip.angle+pip.pose(position,total).angle);inset.setAlpha(pip.opacity(position,total));requestLayout();}
     }
     void setAspect(float value){ if(value>0){aspect=value; requestLayout();} }
     @Override protected void onMeasure(int width,int height){
@@ -194,6 +227,10 @@ final class Stage extends FrameLayout {
         int degrees=before||clip==null?0:clip.rotation;
         boolean fill=!before&&clip!=null && clip.fill;
         if(degrees%180!=0){int tmp=cw;cw=ch;ch=tmp;}
+        int flags=before||clip==null?0:clip.look.mirror;
+        for(View v:new View[]{texture,still}){
+            v.setScaleX((flags&1)!=0?-1:1);v.setScaleY((flags&2)!=0?-1:1);
+        }
         texture.setRotation(degrees);still.setRotation(degrees);
         still.setScaleType(fill?android.widget.ImageView.ScaleType.CENTER_CROP:android.widget.ImageView.ScaleType.FIT_CENTER);
         photo.width=cw;photo.height=ch;photo.gravity=Gravity.CENTER;

@@ -299,7 +299,7 @@ public class EssentialsTest {
             e.step(true);assertEquals("Second",e.draft.content(5));
             e.drafts().disk.submit(()->{}).get();assertNotNull(e.drafts().backup(d.id));
             e.step(false);e.toggleMarker();assertTrue(e.journal.future.isEmpty());
-            e.leave();e.duplicate(d);assertTrue(e.drafts().getAll().size()>=2);
+            e.leave();RecoveryTest.drain(e);e.duplicate(d);assertTrue(e.drafts().getAll().size()>=2);
         }finally{e.home();}
     }
     @Test public void workspaceControls() throws Exception {
@@ -345,7 +345,7 @@ public class EssentialsTest {
             assertEquals(8,restored.font);assertEquals(15,restored.tracking);
             assertTrue(restored.glow);assertEquals(20,restored.leading);
             assertEquals(400,restored.fadeOut);assertEquals(123,restored.edge);
-        }finally{e.leave();}
+        }finally{e.leave();RecoveryTest.drain(e);}
     }
     @Test public void titleEnvelopeMatchesExport() throws Exception {
         Layer l=Layer.title("Title");l.start=100;l.fadeIn=400;l.fadeOut=600;l.alpha=.8f;

@@ -64,6 +64,10 @@ final class Adjust {
             lp.setMargins(e.dp(3),e.dp(3),e.dp(3),0);row.addView(chip,lp);
         }
         value=e.label(panel,"",15,26);value.setTextColor(e.palette.accent);
+        value.setOnClickListener(v->{
+            if(motion)EditorTools.number(e,"Entrance duration in milliseconds",duration,100,3000,n->{duration=n;select(selected);});
+            else EditorTools.number(e,Look.labels[selected],color[selected],selected==5||selected>=13?0:-100,100,n->{color[selected]=n;select(selected);e.stage.grade(graded(clip.look));});
+        });
         bar=new SeekBar(e);bar.setThumbTintList(ColorStateList.valueOf(e.palette.accent));
         bar.setProgressTintList(ColorStateList.valueOf(e.palette.accent));
         panel.addView(bar,-1,e.dp(44));
@@ -72,7 +76,10 @@ final class Adjust {
             public void onStopTrackingTouch(SeekBar b){if(motion)replay();}
             public void onProgressChanged(SeekBar b,int p,boolean user){
                 if(!user)return;
-                if(motion)duration=100+p*50;
+                if(motion){
+                    int start=timeline.offsets[index];
+                    duration=Math.max(100,Math.min(3000,BeatEdit.snap(e.draft.mix,(int)Math.min(Integer.MAX_VALUE,(long)start+100+p*50),35)-start));
+                }
                 else{color[selected]=p-(selected==5||selected>=13?0:100);e.stage.grade(graded(clip.look));}
                 refresh();
             }

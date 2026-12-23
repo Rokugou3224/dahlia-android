@@ -51,7 +51,7 @@ public class AlphaTest {
         Adjust a=new Adjust(e,0,true);a.show();a.select(2);a.duration=700;a.apply();
         Adjust b=new Adjust(e,0,false);b.show();b.select(13);b.color[13]=50;b.dark=240;b.all.setChecked(true);b.apply();
         Adjust cancel=new Adjust(e,0,true);cancel.show();cancel.select(4);cancel.dialog.dismiss();
-        e.leave();Draft saved=Draft.read(d.id,e.drafts().getString(d.id,""));
+        e.leave();RecoveryTest.drain(e);Draft saved=Draft.read(d.id,e.drafts().getString(d.id,""));
         assertEquals(2,saved.timeline.clips.get(0).look.entrance);
         assertEquals(0,saved.timeline.clips.get(1).look.entrance);
         for(Timeline.Clip c:saved.timeline.clips){assertEquals(50,c.look.value(13));assertEquals(240,c.look.shadowHue);}

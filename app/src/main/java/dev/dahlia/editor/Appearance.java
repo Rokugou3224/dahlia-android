@@ -27,6 +27,7 @@ final class Appearance {
     void show(){
         page.page("Appearance",page::main);
         page.link("Animations",UiMotion.modes[UiMotion.mode(e)]+"   ·   Opening and loading",()->UiMotion.settings(page,this::show));
+        page.link("Editor layout",e.prefs().getBoolean("studio",false)?"Studio":"Classic",()->EditorTools.layout(page,this::show));
         sample=e.column();page.content.addView(sample,-1,e.dp(110));
         sample.setPadding(e.dp(18),0,e.dp(18),0);
         preview=page.label(sample,"Dahlia",30,e.palette.text,900);

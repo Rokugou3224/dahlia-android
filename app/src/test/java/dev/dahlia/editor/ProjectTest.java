@@ -151,7 +151,7 @@ public class ProjectTest {
             e.step(false);assertEquals(4900,e.duration);
             e.step(true);assertEquals(4400,e.duration);
             String id=e.draft.id;
-            e.leave();
+            e.leave();RecoveryTest.drain(e);
             e.open(Draft.read(id,e.drafts().getString(id,"")));
             assertEquals(3,e.draft.timeline.clips.size());
             assertEquals("Dahlia",e.title);

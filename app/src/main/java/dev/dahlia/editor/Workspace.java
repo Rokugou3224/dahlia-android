@@ -59,6 +59,16 @@ final class Workspace {
         for(Object v:e.drafts().getAll().values())drafts+=v.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         e.label(page,"Free on device · "+size(e,e.getFilesDir().getUsableSpace()),16,42);
         e.label(page,"Project data · "+size(e,drafts),16,42);
+        long snapshots=0,renders=0;
+        File[] dirs=e.drafts().root.listFiles();
+        if(dirs!=null)for(File dir:dirs){
+            File[] versions=ProjectStore.generations(dir);
+            for(int i=1;i<versions.length;i++)snapshots+=versions[i].length();
+        }
+        e.label(page,"Earlier edits · "+size(e,snapshots),16,42);
+        File[] pending=ExportRecovery.pending(e);
+        for(File f:pending)renders+=f.length();
+        if(pending.length>0)e.button(page,"Completed renders · "+size(e,renders),false,()->ExportRecovery.show(e));
         long voice=0,imported=0,cache=0;
         File[] files=e.getFilesDir().listFiles();
         if(files!=null)for(File f:files){

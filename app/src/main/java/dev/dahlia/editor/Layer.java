@@ -7,17 +7,34 @@ import androidx.media3.effect.BitmapOverlay;
 import androidx.media3.effect.StaticOverlaySettings;
 
 final class Layer {
+    String uid=java.util.UUID.randomUUID().toString(),label="",group="";
+    int row,link=-1,feather;
+    boolean flipX,flipY,inverse;
+    org.json.JSONArray cues;
+    private int lastCue=-1;
+    private FontLibrary library;
     int blur,mask,opening,closing=100;
     static final String[] MASKS={"Off","Circle","Box","Wipe right","Wipe up"};
     static int percent(int n){return Math.max(0,Math.min(100,n));}
     boolean animatedMask(){return mask!=0 && opening!=closing;}
-    boolean needsCanvas(){return fx.parent>=0 || fx.blend!=0 || fx.key!=0 || mask!=0 || (blur>0 && motion().points.size()>1);}
+    boolean needsCanvas(){return cues!=null||fx.parent>=0 || fx.blend!=0 || fx.key!=0 || mask!=0 || (blur>0 && motion().points.size()>1);}
     float aperture(int ms,int total){
         float t=Keys.tick((long)ms-start,Math.min(end,total)-start)/(float)Keys.END;
         return (opening+(closing-opening)*t)/100f;
     }
     int exposureStart(int ms){return Math.max(start,ms-Math.round(blur*.4f));}
     void drawAt(Canvas c,int width,int height,int ms,int total){
+        if(cues!=null){
+            int index=Captions.find(cues,ms-start);
+            if(index<0)return;
+            if(index!=lastCue){
+                try{
+                    org.json.JSONObject style=data();style.remove("cues");
+                    image=styled(cues.optJSONArray(index).optString(2),style,library).image;
+                    iw=image.getWidth();ih=image.getHeight();lastCue=index;
+                }catch(org.json.JSONException invalid){return;}
+            }
+        }
         float a=opacity(ms,total);
         if(a<=0)return;
         Keys.Pose now=pose(ms,total);
@@ -37,24 +54,35 @@ final class Layer {
             Keys.Pose p=count==1?now:pose(time,total);
             RectF r=bounds(width,height,p);
             float f=mask==0?1:aperture(time,total);
-            if(f<=0)continue;
+            if(mask!=0&&(inverse?f>=1:f<=0))continue;
             int weight=Math.round(255*a*(i+1)/count)-Math.round(255*a*i/count);
             brush.setAlpha(weight);
             c.save();
             c.rotate(angle+p.angle,r.centerX(),r.centerY());
-            if(f<1){
-                if(mask==1){
-                    Path path=new Path();
-                    path.addCircle(r.centerX(),r.centerY(),(float)Math.hypot(r.width(),r.height())*.5f*f,Path.Direction.CW);
-                    c.clipPath(path);
-                }else if(mask==2){
+            c.scale(flipX?-1:1,flipY?-1:1,r.centerX(),r.centerY());
+            boolean soft=mask!=0&&f>0&&f<1&&feather>0;
+            Path path=null;
+            if(mask!=0&&f>0&&f<1){
+                path=new Path();
+                if(mask==1)path.addCircle(r.centerX(),r.centerY(),(float)Math.hypot(r.width(),r.height())*.5f*f,Path.Direction.CW);
+                else{
                     RectF box=new RectF(r);
-                    box.inset(r.width()*(1-f)/2,r.height()*(1-f)/2);
-                    c.clipRect(box);
-                }else if(mask==3)c.clipRect(r.left,r.top,r.left+r.width()*f,r.bottom);
-                else c.clipRect(r.left,r.bottom-r.height()*f,r.right,r.bottom);
+                    if(mask==2)box.inset(r.width()*(1-f)/2,r.height()*(1-f)/2);
+                    if(mask==3)box.right=box.left+r.width()*f;
+                    if(mask==4)box.top=box.bottom-r.height()*f;
+                    path.addRect(box,Path.Direction.CW);
+                }
+                if(soft)c.saveLayer(r,null);
+                else if(inverse)c.clipOutPath(path);else c.clipPath(path);
             }
             c.drawBitmap(fx.keyed(image),null,r,brush);
+            if(soft){
+                Paint erase=new Paint(Paint.ANTI_ALIAS_FLAG);
+                erase.setBlendMode(BlendMode.DST_OUT);
+                erase.setMaskFilter(new BlurMaskFilter(Math.max(.5f,Math.min(r.width(),r.height())*feather/400),BlurMaskFilter.Blur.NORMAL));
+                if(!inverse)path.toggleInverseFillType();
+                c.drawPath(path,erase);c.restore();
+            }
             c.restore();
         }
         if(count>1)c.restore();
@@ -64,7 +92,7 @@ final class Layer {
     Keys.Pose pose(int ms,int total){return motion().at(ms-start,Math.min(end,total)-start);}
     Bitmap image;
     float x=.5f,y=.5f,size=.4f,alpha=1;
-    final int iw,ih;
+    int iw,ih;
     float angle;
     static final String[] FONTS={"sans-serif","serif","monospace","cursive","sans-serif-condensed","sans-serif-rounded","sans-serif-light","sans-serif-black","nunito","sans-serif-thin","sans-serif-medium","serif-monospace","casual","nunito"};
     static Typeface nunito;
@@ -98,8 +126,11 @@ final class Layer {
     // Zero keeps the original project-clock behavior for older video layers.
     int videoMs,sourceIn;
     void place(int at,int videoLength){
+        place(at,videoLength,3000);
+    }
+    void place(int at,int videoLength,int still){
         videoMs=videoLength;sourceIn=0;
-        int length=videoMs>0?videoMs:3000;
+        int length=videoMs>0?videoMs:still;
         start=Math.max(0,Math.min(at,Integer.MAX_VALUE-1-length));
         end=start+length;
     }
@@ -119,7 +150,8 @@ final class Layer {
     Layer(int width,int height){image=null;iw=width;ih=height;x=.75f;y=.25f;}
     boolean visible(int ms){return !hidden && start<=ms && ms<end;}
     org.json.JSONObject data() throws org.json.JSONException {
-        return new org.json.JSONObject().put("fx",fx.data()).put("keys",keys.data()).put("blur",blur).put("mask",mask).put("opening",opening).put("closing",closing).put("x",x).put("y",y).put("size",size).put("alpha",alpha)
+        return new org.json.JSONObject().put("cues",cues).put("uid",uid).put("row",row).put("label",label).put("group",group)
+            .put("link",link).put("flipX",flipX).put("flipY",flipY).put("inverse",inverse).put("feather",feather).put("fx",fx.data()).put("keys",keys.data()).put("blur",blur).put("mask",mask).put("opening",opening).put("closing",closing).put("x",x).put("y",y).put("size",size).put("alpha",alpha)
             .put("hidden",hidden).put("locked",locked).put("italic",italic).put("backplate",backplate).put("angle",angle).put("font",font).put("typeface",custom.isEmpty()?null:custom).put("ink",ink).put("outline",outline).put("shadow",shadow)
             .put("tracking",tracking).put("leading",leading).put("glow",glow)
             .put("fadeIn",fadeIn).put("fadeOut",fadeOut).put("stroke",stroke).put("edge",edge)
@@ -127,6 +159,10 @@ final class Layer {
     }
     void restore(org.json.JSONObject j){
         if(j==null)return;
+        cues=j.optJSONArray("cues");lastCue=-1;
+        uid=j.optString("uid",uid);row=Math.max(0,Math.min(Rows.MAX,j.optInt("row")));
+        label=j.optString("label","");group=j.optString("group","");link=j.optInt("link",-1);
+        flipX=j.optBoolean("flipX");flipY=j.optBoolean("flipY");inverse=j.optBoolean("inverse");feather=percent(j.optInt("feather"));
         keys=Keys.read(j.optJSONArray("keys"));
         fx.read(j.optJSONObject("fx"));
         blur=percent(j.optInt("blur"));mask=j.optInt("mask");if(mask<0||mask>=MASKS.length)mask=0;
@@ -196,7 +232,7 @@ final class Layer {
             canvas.drawText(value,b.getWidth()/2f,baseline,paint);
             baseline+=line*spacing;
         }
-        Layer l=new Layer(b);
+        Layer l=new Layer(b);l.library=library;
         l.size=.72f;
         l.y=.78f;l.restore(style);
         return l;
@@ -221,7 +257,7 @@ final class Layer {
         Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         paint.setAlpha(Math.round(opacity*255));
         RectF r=bounds(width,height,p);
-        c.save();c.rotate(angle+p.angle,r.centerX(),r.centerY());c.drawBitmap(fx.keyed(image),null,r,paint);c.restore();
+        c.save();c.rotate(angle+p.angle,r.centerX(),r.centerY());c.scale(flipX?-1:1,flipY?-1:1,r.centerX(),r.centerY());c.drawBitmap(fx.keyed(image),null,r,paint);c.restore();
     }
     StaticOverlaySettings settings(int w,int h,int inputWidth,boolean show){
         return settings(w,h,inputWidth,show?alpha:0);
@@ -234,7 +270,7 @@ final class Layer {
         float factor=r.width()/inputWidth;
         return new StaticOverlaySettings.Builder().setAlphaScale(opacity)
             .setBackgroundFrameAnchor(2*r.centerX()/w-1,1-2*r.centerY()/h)
-            .setRotationDegrees(-angle-p.angle).setScale(factor,factor).build();
+            .setRotationDegrees(-angle-p.angle).setScale(flipX?-factor:factor,flipY?-factor:factor).build();
     }
     BitmapOverlay effect(int total) {
         return new BitmapOverlay(){

@@ -24,6 +24,7 @@ final class KeyPanel {
     static final int[] low={-100,-100,10,-720,0},high={100,100,300,720,100};
     long tick; int property; boolean legacy;
     Easing curve;
+    Keys originalTrack;
     boolean dirty,save;
     KeyPanel(Editor editor,int i,Layer target){
         e=editor;stage=e.stage;layer=target;index=i;
@@ -32,14 +33,14 @@ final class KeyPanel {
         start=clip!=null?t.offsets[i]:layer.start;
         length=clip!=null?clip.length:Math.max(1,Math.min(e.duration,layer.end)-start);
         Keys keys=clip!=null?clip.look.keys:layer.keys;
-        points=new TreeMap<>(keys.points);curve=keys.curve;
+        originalTrack=keys;points=new TreeMap<>(keys.points);curve=keys.curve;
         tick=matching(Keys.tick(e.strip.getProgress()-start,length));
         page=e.column();dialog=e.panel("Keyframes",page);
         stamp=e.label(page,"",14,30);
         clock=bar("Keyframe time");clock.setMax(Math.max(1,length-1));
         CheckBox snap=new CheckBox(e);snap.setText("Snap to nearby keys");snap.setChecked(true);
         snap.setTextColor(stamp.getTextColors());
-        e.listen(clock,pos->{long time=Keys.tick(pos,length);jump(snap.isChecked()?nearest(time):time);});
+        e.listen(clock,pos->{int at=BeatEdit.snap(e.draft.mix,start+pos,30);long time=Keys.tick(at-start,length);jump(snap.isChecked()?nearest(time):time);});
         LinearLayout steps=e.row(page);
         for(int sign:new int[]{-1,1})e.button(steps,sign<0?"− 1 frame":"+ 1 frame",false,()->{
             int ms=Math.max(start,Math.min(start+length-1,QuickEdits.step(e.strip.getProgress(),e.gridFps(),sign,e.duration)));
@@ -62,6 +63,7 @@ final class KeyPanel {
             tabs[j].setContentDescription(labels[j]);
         }
         value=e.label(page,"",15,32);
+        value.setOnClickListener(v->EditorTools.number(e,labels[property],controlValue(),low[property],high[property],n->change(n-low[property])));
         control=bar("Value");
         e.listen(control,this::change);
         LinearLayout motion=e.row(page);
@@ -91,7 +93,7 @@ final class KeyPanel {
         v.setProgressTintList(android.content.res.ColorStateList.valueOf(e.palette.accent));
         page.addView(v,-1,e.dp(42));return v;
     }
-    Keys track(){return new Keys(points,curve);}
+    Keys track(){Keys result=new Keys(points,curve);if(originalTrack.curve==curve)result.inherit(originalTrack);return result;}
     void open(){
         if(start>=e.duration){e.toast("Layer is outside the project.");return;}
         e.pause();jump(tick);dialog.show();
@@ -101,6 +103,7 @@ final class KeyPanel {
         e.seek(start+Keys.ms(t,length));
         refresh();
     }
+    int controlValue(){return control.getProgress()+low[property];}
     void change(int progress){
         Keys.Pose p=track().get(tick);
         float[] a={p.x,p.y,p.scale,p.angle,p.alpha};
@@ -141,7 +144,7 @@ final class KeyPanel {
         d.show();
     }
     void load(Keys k){
-        points.clear();points.putAll(k.points);curve=k.curve;dirty=true;refresh();
+        originalTrack=k;points.clear();points.putAll(k.points);curve=k.curve;dirty=true;refresh();
     }
     void copy(){
         if(points.isEmpty()){e.toast("Add a keyframe first.");return;}
@@ -195,7 +198,7 @@ final class KeyPanel {
         if(!"Dahlia Petal".equals(obj.getString("format"))||(obj.getDouble("version")!=1&&obj.getDouble("version")!=2))throw new IOException();
         JSONArray data=obj.getJSONArray("keys");
         int first=obj.getInt("version")==2?2:1;
-        if((first==2)!=Keys.TAG.equals(data.opt(1))||data.length()<=first||data.getJSONArray(0).length()!=4)throw new IOException();
+        if((first==2)!=Keys.TAG.equals(data.opt(1))||data.length()<=first||(data.getJSONArray(0).length()!=4&&(first!=2||data.getJSONArray(0).length()!=5)))throw new IOException();
         for(int j=0;j<4;j++){
             double f=data.getJSONArray(0).getDouble(j);
             if(!(f>=0&&f<=1))throw new IOException();
@@ -221,8 +224,11 @@ final class KeyPanel {
         new Thread(()->{
             try{
                 if(code==390){
+                    byte[] bytes=encode(current,old).getBytes("UTF-8");
+                    if(bytes.length>262144)throw new IOException();
                     try(OutputStream out=e.getContentResolver().openOutputStream(uri,"wt")){
-                        byte[] bytes=encode(current,old).getBytes("UTF-8");if(bytes.length>262144)throw new IOException();out.write(bytes);
+                        if(out==null)throw new IOException();
+                        out.write(bytes);
                     }
                     e.runOnUiThread(()->e.toast("Saved animation."));
                 }else{

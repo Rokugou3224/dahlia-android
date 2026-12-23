@@ -4,7 +4,24 @@ import java.util.*;
 final class Rhythm {
     final float[][] power;
     float bass,mid,low,lo,hi,slow;
-    double bpm;
+    double bpm,confidence;
+    Rhythm section(int start,int ms,int loop){
+        Rhythm result=new Rhythm(ms);
+        for(int i=0;i<result.power[0].length;i++){
+            int source=(int)(((long)start+i*10L)%Math.max(1,loop)/10);
+            if(source<power[0].length)for(int j=0;j<3;j++)result.power[j][i]=power[j][source];
+        }
+        return result;
+    }
+    static double support(float[] on,int size,double period,int phase){
+        int count=0,hits=0;
+        for(double pos=phase;pos<size;pos+=period){
+            count++;
+            for(int j=(int)Math.round(pos)-2;j<=Math.round(pos)+2;j++)
+                if(j>=0&&j<size&&on[j]>.01){hits++;break;}
+        }
+        return hits/(double)Math.max(1,count);
+    }
     int phase;
     Rhythm(int ms){power=new float[3][Math.min(360000,1+(ms-1)/10)];}
     void rate(int rate){
@@ -78,7 +95,7 @@ final class Rhythm {
         for(int time:hits)if(Math.abs(time-hits.first()-index++*interval)>12){uniform=false;break;}
         if(uniform&&interval>=199&&interval<=2001){
             bpm=Math.max(30,Math.min(300,Math.round(600000/interval)/10.));
-            phase=hits.first();return grid(duration,bpm,phase);
+            confidence=1;phase=hits.first();return grid(duration,bpm,phase);
         }
         // Correlate up to two minutes, then refine against multiple periods.
         int size=Math.min(12000,n);
@@ -111,6 +128,12 @@ final class Rhythm {
             if(score>best){best=score;bpm=q/10.;phase=anchor*10;}
         }
         if(best==0)return new TreeSet<>();
+        double period=6000/bpm;
+        confidence=support(on,size,period,phase/10);
+        if(bpm<=150&&size>=period*8&&confidence>.8&&support(on,size,period,(int)Math.round(phase/10.+period/2))>.78){
+            bpm*=2;
+            confidence=support(on,size,period/2,phase/10);
+        }
         return grid(duration,bpm,phase);
     }
 }

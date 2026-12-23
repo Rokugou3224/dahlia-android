@@ -8,6 +8,12 @@ import java.util.*;
 
 final class Draft {
     String id=UUID.randomUUID().toString(), name="Untitled", image="", title="", audio="", pip="",pip2="";
+    int rows,beatView;
+    boolean needsV3(){
+        if(rows>0||mix.boost!=100)return true;
+        for(Timeline.Clip c:timeline.clips)if(c.look.mirror!=0)return true;
+        return false;
+    }
     String sticker="";
     int resolution,bitrate,fps,sourceWidth,sourceHeight;
     final List<Sound> sounds=new ArrayList<>();
@@ -53,7 +59,7 @@ final class Draft {
                     first.height=Math.max(2,sample.getHeight()/2*2);
                 }
                 sample.recycle();
-                clips.add(new Timeline.Clip(uri.toString(),0,3000,type));
+                clips.add(new Timeline.Clip(uri.toString(),0,EditorTools.still(context),type));
                 continue;
             }
             try(MediaMetadataRetriever r=new MediaMetadataRetriever()){
@@ -75,6 +81,7 @@ final class Draft {
     static Draft read(String id,String json) throws JSONException {
         JSONObject j=new JSONObject(json);
         Draft d=new Draft();
+        d.rows=Math.max(0,Math.min(Rows.MAX,j.optInt("rows")));d.beatView=Math.max(0,Math.min(2,j.optInt("beatView")));
         d.id=id; d.name=j.getString("name"); d.updated=j.getLong("updated");
         d.width=j.getInt("width");d.height=j.getInt("height");
         if(d.width<=0 || d.height<=0)throw new JSONException("Invalid canvas dimensions");
@@ -93,6 +100,10 @@ final class Draft {
         for(int i=0;i<d.layers.length;i++){
             d.layers[i]=j.optJSONObject("layer"+i);
             // Reject damaged motion data here, before any asynchronous image callback.
+            if(d.layers[i]!=null&&d.layers[i].has("cues")){
+                if(!Layer.text(i))throw new JSONException("Invalid caption layer");
+                Captions.validate(d.layers[i].getJSONArray("cues"));
+            }
             if(d.layers[i]!=null&&d.layers[i].has("keys"))
                 Keys.read(d.layers[i].getJSONArray("keys"));
         }
@@ -110,7 +121,7 @@ final class Draft {
         return d;
     }
     String encode() throws JSONException {
-        JSONObject j=new JSONObject();
+        JSONObject j=new JSONObject().put("rows",rows).put("beatView",beatView);
         j.put("name",name).put("updated",updated).put("width",width).put("height",height)
             .put("cursor",cursor).put("original",original).put("music",music)
             .put("musicFilter",musicFilter).put("originalFilter",originalFilter).put("image",image).put("title",title).put("musicSpan",musicSpan).put("audio",audio).put("pip",pip).put("pip2",pip2.isEmpty()?null:pip2);

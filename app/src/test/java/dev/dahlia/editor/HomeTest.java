@@ -247,7 +247,7 @@ public class HomeTest {
             args.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,80+15*k);
             a.channels[k].performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args);
         }
-        a.select(0);a.select(10);a.apply();e.leave();
+        a.select(0);a.select(10);a.apply();e.leave();RecoveryTest.drain(e);
         Timeline.Clip saved=Draft.read(d.id,e.drafts().getString(d.id,"")).timeline.clips.get(0);
         assertTrue(saved.mute);assertEquals(2,saved.speed,0);
         for(int k=0;k<3;k++)assertEquals(15*k-20,saved.look.value(10+k));

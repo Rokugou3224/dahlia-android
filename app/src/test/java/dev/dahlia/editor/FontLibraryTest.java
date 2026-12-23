@@ -28,12 +28,12 @@ public class FontLibraryTest {
         assertEquals(id,e.stage.preview.custom);
         e.studio.finishText(false);assertEquals("",e.stage.layers[1].custom);
         e.enterText();e.studio.typography.choose(id);e.studio.finishText(true);
-        e.leave();
+        e.leave();RecoveryTest.drain(e);
         assertTrue(e.fonts.remove(id));assertTrue(e.fonts.entries().isEmpty());
         assertNotNull(new FontLibrary(e).get(id));
         e.open(Draft.read(d.id,e.drafts().getString(d.id,"")));
         assertEquals(id,e.stage.layers[1].custom);
-        e.leave();
+        e.leave();RecoveryTest.drain(e);
     }
     @Test public void unusedFontRemoval()throws Exception{
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();

@@ -104,6 +104,17 @@ final class Render {
     }
 
     // Keep the overlay sequence aligned without repeating footage or adding an audio gap.
+    static Layer[] scene(Layer[] layers,Layer[] art){
+        Layer[] scene=layers.clone();
+        for(int j=0;j<scene.length;j++)if(art[j]==null&&scene[j]!=null){
+            // Keep parents available for matrix evaluation without painting them twice.
+            Layer source=scene[j];
+            Layer proxy=new Layer(source.iw,source.ih);
+            try{proxy.restore(source.data());}catch(org.json.JSONException bad){throw new IllegalArgumentException(bad);}
+            proxy.hidden=true;scene[j]=proxy;
+        }
+        return scene;
+    }
     static EditedMediaItem spacer(int ms,Draft d){
         Timeline.Clip blank=new Timeline.Clip("android.resource://dev.dahlia.editor/raw/timeline_black",0,ms,"image/png");
         return new EditedMediaItem.Builder(item(blank)).setRemoveAudio(true).setFrameRate(d.fps==0?30:d.fps).build();
@@ -115,16 +126,28 @@ final class Render {
     static Composition project(Draft d,Layer[] layers,Uri song,int original,int music,long overlayMs) {
         List<TextureOverlay> images=new ArrayList<>();
         int span=d.span(layers);
+        // Non-video artwork between two video inputs gets a transparent timed input.
+        Map<Integer,Layer[]> bands=new HashMap<>();
+        List<Integer> videos=new ArrayList<>();
+        int key=-1;
+        for(int slot:Rows.order(layers)){
+            if(layers[slot].hidden)continue;
+            if(Layer.video(slot)){videos.add(0,slot);key=slot;}
+            else bands.computeIfAbsent(key,k->new Layer[layers.length])[slot]=layers[slot];
+        }
+        Layer[] front=bands.remove(key);
+        if(front==null)front=new Layer[layers.length];
         boolean compositeNeeded=false;
-        for(int i=0;i<layers.length;i++)if(i!=StackTools.ADJ && !Layer.video(i) && layers[i]!=null && !layers[i].hidden && layers[i].needsCanvas())compositeNeeded=true;
-        if(compositeNeeded)images.add(composite(layers,span));
-        else for(int i=0;i<layers.length;i++)if(i!=StackTools.ADJ && !Layer.video(i) && layers[i]!=null && !layers[i].hidden)images.add(layers[i].effect(span));
+        for(Layer l:front)if(l!=null&&l.needsCanvas())compositeNeeded=true;
+        if(compositeNeeded)images.add(composite(scene(layers,front),span));
+        else for(int i:Rows.order(front))images.add(front[i].effect(span));
         List<Effect> effects=new ArrayList<>();
         if(d.fps>0)effects.add(FrameDropEffect.createDefaultFrameDropEffect(d.fps));
         else for(Timeline.Clip c:d.timeline.clips)if(c.fast()){effects.add(FrameDropEffect.createDefaultFrameDropEffect(60));break;}
-        List<Integer> videos=new ArrayList<>();
-        for(int slot:new int[]{Layer.SECOND,2})
-            if(slot<layers.length&&layers[slot]!=null&&!layers[slot].hidden)videos.add(slot);
+        for(int i=videos.size();i>0;i--){
+            int below=i==videos.size()?-1:videos.get(i);
+            if(bands.containsKey(below))videos.add(i,-100-below);
+        }
         // A composition-wide fade would also darken a video overlay.
         if(videos.isEmpty())for(Timeline.Clip clip:d.timeline.clips)if(clip.look.keys.active()||clip.fadeIn>0||clip.fadeOut>0){
             effects.add((RgbMatrix)(us,hdr)->{
@@ -151,6 +174,7 @@ final class Render {
             List<Effect> perClip=new ArrayList<>();
             if(!c.photo() && c.look.blur.enabled())perClip.add(new VideoBlur.Feed(c));
             if(c.speed!=1)perClip.add(new SpeedChangeEffect(c.speed));
+            if(c.look.mirror!=0)perClip.add(new ScaleAndRotateTransformation.Builder().setScale((c.look.mirror&1)!=0?-1:1,(c.look.mirror&2)!=0?-1:1).build());
             if(c.rotation!=0)perClip.add(new ScaleAndRotateTransformation.Builder().setRotationDegrees(-c.rotation).build());
             perClip.add(fit);
             if(c.look.graded()){
@@ -189,6 +213,14 @@ final class Render {
         boolean force=false;
         for(int i=1;i<d.timeline.clips.size();i++)if(!main.get(i).removeAudio)force=true;
         for(int slot:videos){
+            if(slot<0){
+                Layer[] art=bands.get(-100-slot);
+                Layer[] scene=scene(layers,art);
+                List<Effect> fx=Arrays.asList(Presentation.createForWidthAndHeight(d.width,d.height,Presentation.LAYOUT_SCALE_TO_FIT),
+                    new AlphaScale(0f),new OverlayEffect(Collections.singletonList(composite(scene,span))));
+                EditedMediaItem band=spacer(span,d).buildUpon().setEffects(new Effects(Collections.emptyList(),fx)).build();
+                sequences.add(new EditedMediaItemSequence.Builder(band).build());continue;
+            }
             Layer pip=layers[slot];
             MediaItem source=MediaItem.fromUri(Uri.parse(slot==2?d.pip:d.pip2));
             EditedMediaItem.Builder overlayItem=new EditedMediaItem.Builder(source).setRemoveAudio(true);
@@ -240,6 +272,7 @@ final class Render {
             final OverlaySettings[] shown=new OverlaySettings[videos.size()],hidden=new OverlaySettings[videos.size()];
             {
                 for(int i=0;i<videos.size();i++){
+                    if(videos.get(i)<0)continue;
                     Layer l=layers[videos.get(i)];
                     shown[i]=l.settings(d.width,d.height,l.iw,true);
                     hidden[i]=l.settings(d.width,d.height,l.iw,false);
@@ -249,7 +282,7 @@ final class Render {
                 return new androidx.media3.common.util.Size(d.width,d.height);
             }
             @Override public OverlaySettings getOverlaySettings(int id,long us){
-                if(id<0||id>=videos.size())return normal;
+                if(id<0||id>=videos.size()||videos.get(id)<0)return normal;
                 Layer pip=layers[videos.get(id)];
                 int ms=(int)(us/1000);
                 if(!pip.visible(ms))return hidden[id];
@@ -263,18 +296,30 @@ final class Render {
 
     static void publish(Context context,File file,boolean photo) throws IOException {
         ContentResolver resolver=context.getContentResolver();
+        android.content.SharedPreferences log=ExportRecovery.journal(context);
+        String key="uri:"+file.getName();
+        String prior=photo?null:log.getString(key,null);
+        Uri target=prior==null?null:Uri.parse(prior);
+        if(target!=null){
+            try(android.database.Cursor cursor=resolver.query(target,new String[]{MediaStore.MediaColumns.IS_PENDING},null,null,null)){
+                if(cursor==null)throw new IOException("Gallery unavailable");
+                if(!cursor.moveToFirst())target=null;
+                else if(cursor.getInt(0)==0)return;
+            }
+        }
         ContentValues row=new ContentValues();
         row.put(MediaStore.MediaColumns.DISPLAY_NAME,"Dahlia-"+System.currentTimeMillis()+(photo?".jpg":".mp4"));
         row.put(MediaStore.MediaColumns.RELATIVE_PATH,(photo?"Pictures":"Movies")+"/Dahlia");
         row.put(MediaStore.MediaColumns.MIME_TYPE,photo?"image/jpeg":"video/mp4");
         row.put(MediaStore.MediaColumns.IS_PENDING,1);
-        Uri target=resolver.insert(photo?MediaStore.Images.Media.EXTERNAL_CONTENT_URI:
+        if(target==null)target=resolver.insert(photo?MediaStore.Images.Media.EXTERNAL_CONTENT_URI:
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,row);
         if(target==null) throw new IOException("No output file");
         boolean saved=false;
         try {
+            if(!photo&&!log.edit().putString(key,target.toString()).commit())throw new IOException("Cannot record gallery destination");
             try(InputStream in=new BufferedInputStream(new FileInputStream(file));
-                OutputStream out=resolver.openOutputStream(target,"w")){
+                OutputStream out=resolver.openOutputStream(target,"wt")){
                 if(out==null) throw new IOException("No output stream");
                 byte[] block=new byte[65536];
                 int n;
@@ -285,7 +330,7 @@ final class Render {
             saved=resolver.update(target,row,null,null)==1;
             if(!saved) throw new IOException("Could not publish");
         } finally {
-            if(!saved) resolver.delete(target,null,null);
+            if(!saved && photo)resolver.delete(target,null,null);
         }
     }
 
@@ -316,7 +361,7 @@ final class Render {
             m.postTranslate(-b.getWidth()/2f,-b.getHeight()/2f);
             float phase=clip.look.remaining(ms-t.offsets[index],clip.length),z=zoom*clip.look.scale(phase);
             Keys.Pose key=clip.look.keys.at(ms-t.offsets[index],clip.length);
-            m.postRotate(clip.rotation+key.angle);m.postScale(z*key.scale,z*key.scale);
+            m.postScale((clip.look.mirror&1)!=0?-1:1,(clip.look.mirror&2)!=0?-1:1);m.postRotate(clip.rotation+key.angle);m.postScale(z*key.scale,z*key.scale);
             m.postTranslate(w*(.5f+key.x+clip.look.x(clip.shiftX,phase)),h*(.5f+key.y+clip.look.y(clip.shiftY,phase)));
             Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);
             if(clip.look.graded())p.setColorFilter(new ColorMatrixColorFilter(clip.look.matrix()));
@@ -324,7 +369,11 @@ final class Render {
             c.save();
             
             if(ms<t.total)c.drawBitmap(b,m,p);c.restore();
-            for(int slot:new int[]{2,Layer.SECOND}){
+            int low=-1;
+            for(int slot:Rows.order(layers))if(Layer.video(slot)&&!layers[slot].hidden){
+            int high=Rows.rank(layers,slot);
+            StackTools.band(c,layers,w,h,ms,draft.span(layers),-1,low,high);
+            low=high;
             Layer pip=slot<layers.length?layers[slot]:null;
             if(pip!=null && pip.visible(ms)){
                 try(MediaMetadataRetriever v=new MediaMetadataRetriever()){
@@ -339,11 +388,11 @@ final class Render {
                     RectF rect=pip.bounds(w,h,pose);
                     c.save();c.rotate(pip.angle+pose.angle,rect.centerX(),rect.centerY());
                     StackTools matte=new StackTools();matte.key=pip.fx.key;matte.tolerance=pip.fx.tolerance;
-                    c.drawBitmap(matte.keyed(frame),null,rect,overlay);c.restore();
+                    c.scale(pip.flipX?-1:1,pip.flipY?-1:1,rect.centerX(),rect.centerY());c.drawBitmap(matte.keyed(frame),null,rect,overlay);c.restore();
                 }
             }
             }
-            StackTools.draw(c,layers,w,h,ms,draft.span(layers),-1);
+            StackTools.band(c,layers,w,h,ms,draft.span(layers),-1,low,Integer.MAX_VALUE);
             Layer adj=StackTools.adjustment(layers);
             if(adj!=null && adj.visible(ms)){
                 Bitmap filtered=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);

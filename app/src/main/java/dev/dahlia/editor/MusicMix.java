@@ -10,21 +10,37 @@ import java.nio.ByteBuffer;
 
 final class MusicMix {
     final TreeMap<Integer,Integer> volume=new TreeMap<>();
-    final TreeSet<Integer> beats=new TreeSet<>(),manual=new TreeSet<>();
+    final TreeSet<Integer> beats=new TreeSet<>(),manual=new TreeSet<>(),removed=new TreeSet<>();
+    int divisions=1,boost=100;
+    void erase(int t){
+        manual.remove(t);beats.remove(t);
+        if(removed.size()>=10000)removed.pollFirst();
+        removed.add(t);
+    }
+    boolean suppressed(int t){
+        Integer near=BeatEdit.nearest(removed,t);
+        return near!=null&&Math.abs(near-t)<=15;
+    }
+    boolean downbeat(int t){
+        if(bpm<=0)return false;
+        double bar=240000/bpm;
+        return Math.abs(Math.IEEEremainder(t-anchor,bar))<=1;
+    }
     double bpm;
     int anchor;
-    void clearBeats(){beats.clear();manual.clear();bpm=0;anchor=0;}
+    void clearBeats(){beats.clear();manual.clear();removed.clear();divisions=1;bpm=0;anchor=0;}
     final int[] bands=new int[3];
     int duck,sensitivity=50;
     boolean snap=true;
-    boolean eq(){return bands[0]!=0||bands[1]!=0||bands[2]!=0;}
+    boolean eq(){return boost!=100||bands[0]!=0||bands[1]!=0||bands[2]!=0;}
     JSONObject data()throws JSONException{
         JSONArray keys=new JSONArray();
         for(Map.Entry<Integer,Integer> p:volume.entrySet())keys.put(new JSONArray().put(p.getKey()).put(p.getValue()));
-        return new JSONObject().put("manual",new JSONArray(manual)).put("bpm",bpm).put("anchor",anchor).put("snap",snap).put("sense",sensitivity).put("levels",keys).put("beats",new JSONArray(beats)).put("duck",duck).put("eq",new JSONArray(bands));
+        return new JSONObject().put("boost",boost).put("divisions",divisions).put("removed",new JSONArray(removed)).put("manual",new JSONArray(manual)).put("bpm",bpm).put("anchor",anchor).put("snap",snap).put("sense",sensitivity).put("levels",keys).put("beats",new JSONArray(beats)).put("duck",duck).put("eq",new JSONArray(bands));
     }
     void read(JSONObject o)throws JSONException{
         if(o==null)return;
+        boost=Math.max(100,Math.min(800,o.optInt("boost",100)));
         snap=o.optBoolean("snap",true);sensitivity=Layer.percent(o.optInt("sense",50));
         duck=Layer.percent(o.optInt("duck"));
         JSONArray a=o.getJSONArray("eq");
@@ -43,6 +59,13 @@ final class MusicMix {
         else{
             if(marked.length()>10000)throw new JSONException("Too many manual markers");
             for(int i=0;i<marked.length();i++)if(beats.contains(marked.getInt(i)))manual.add(marked.getInt(i));
+        }
+        divisions=o.optInt("divisions",1);
+        if(divisions!=2&&divisions!=4)divisions=1;
+        JSONArray deleted=o.optJSONArray("removed");
+        if(deleted!=null){
+            if(deleted.length()>10000)throw new JSONException("Too many beat corrections");
+            for(int i=0;i<deleted.length();i++)if(deleted.getInt(i)>=0)removed.add(deleted.getInt(i));
         }
         double tempo=o.optDouble("bpm",0);bpm=tempo>=30&&tempo<=300?tempo:0;
         anchor=Math.max(0,o.optInt("anchor"));
@@ -92,7 +115,7 @@ final class MusicMix {
                 int c=channel;float x=in.getShort();
                 bass[c]+=lo*(x-bass[c]);top[c]+=hi*(x-top[c]);
                 float y=bass[c]*scale[0]+(top[c]-bass[c])*scale[1]+(x-top[c])*scale[2];
-                out.putShort((short)Math.max(-32768,Math.min(32767,Math.round(gain*y))));
+                out.putShort((short)Math.max(-32768,Math.min(32767,Math.round(gain*y*(mix.boost*.01f)))));
                 if(++channel==bass.length){frame++;channel=0;}
             }
             out.flip();

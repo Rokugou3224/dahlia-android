@@ -99,6 +99,7 @@ final class Home extends LinearLayout {
         LinearLayout header=editor.column();
         header.addView(hero(),MATCH_PARENT,WRAP_CONTENT);
         editor.button(header,"Import .dah project",false,()->editor.pickDah(null,false));
+        editor.button(header,"Offline demos",false,()->Demos.show(editor));
         LinearLayout tabs=line();
         tabs.setPadding(dp(4),dp(20),0,dp(4));
         projects=tab("Projects",false);projects.setSingleLine();projects.setEllipsize(TextUtils.TruncateAt.END);exports=tab("Exports",true);

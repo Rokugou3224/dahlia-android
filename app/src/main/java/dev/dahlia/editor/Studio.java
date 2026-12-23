@@ -10,6 +10,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 
 /** The editing workspace. Its children share the screen-safe area supplied by Editor. */
 final class Studio extends ViewGroup {
+    static final String SEARCH="M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21";
     static final String BACK="M20 12H4M12 4L4 12L12 20", CLOSE="M5 5L19 19M19 5L5 19",
         ADD="M4 12H20M12 4V20",
         PLAY="M6 3L20 12L6 21Z", PAUSE="M8 4V20M16 4V20",
@@ -28,6 +29,28 @@ final class Studio extends ViewGroup {
         HELP="M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12M9 9C9 5 16 5 15 9C15 11 12 11 12 14M12 17V17.3";
 
     final Editor e;
+    final boolean alternate;
+    final LinearLayout shortcuts;
+    int rail,stripHeight;
+    void shortKey(String label,String icon,Runnable run){
+        TextView key=key(label,icon,true,run);
+        key.setBackground(surface(e.palette.card,12));
+        key.setTextSize(10);
+        if(!e.enabled("toolLabels"))key.setText("");
+        shortcuts.addView(key);
+    }
+    void layerTools(int index,Layer selected){
+        if(!alternate)return;
+        buttons.removeAllViews();dock.scrollTo(0,0);
+        addKey(buttons,"Back",BACK,this::standard);
+        addKey(buttons,"Edit layer",STACK,()->{if(e.stage.layers[index]==selected)e.editLayer(index);});
+        addKey(buttons,"Animate",COVER,()->{if(e.stage.layers[index]==selected)new KeyPanel(e,index,selected).open();});
+        addKey(buttons,selected.hidden?"Show":"Hide",FULL,()->{
+            if(e.stage.layers[index]!=selected)return;
+            selected.hidden=!selected.hidden;e.update();layerTools(index,selected);
+        });
+        addKey(buttons,"Tracks",STACK,e.strip::tracks);
+    }
     final LinearLayout header;
     final HorizontalScrollView dock;
     final LinearLayout toolbar;
@@ -65,13 +88,24 @@ final class Studio extends ViewGroup {
         v.setCompoundDrawables(null,g,null,null);
     }
     TextView key(String name,String path,boolean caption,Runnable run){
-        TextView v=new TextView(e);
+        TextView v=new TextView(e){
+            @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+                super.onSizeChanged(w,h,oldW,oldH);
+                if(!caption)return;
+                int gap=dp(3),height=Math.max(0,h-(getText().length()==0?0:getLineHeight()+gap));
+                int side=Math.min(dp(21),height);
+                if(path!=null)icon(this,path,Math.max(1,Math.round(side/density)));
+                int margin=(height-side)/2;
+                setPadding(getPaddingLeft(),margin,getPaddingRight(),margin);
+            }
+        };
+        v.setSingleLine();v.setEllipsize(android.text.TextUtils.TruncateAt.END);
         v.setTextColor(e.palette.text);v.setTextSize(11);v.setGravity(Gravity.CENTER);
         v.setIncludeFontPadding(false);
         v.setContentDescription(name);v.setOnClickListener(x->run.run());
         v.setBackground(surface(Color.TRANSPARENT,12));
         if(path!=null){
-            if(caption){v.setText(name);v.setCompoundDrawablePadding(dp(6));}
+            if(caption){v.setText(name);v.setCompoundDrawablePadding(dp(3));}
             icon(v,path,caption?23:21);
             if(!caption)v.setPadding(0,dp(13),0,0);
         }
@@ -88,6 +122,17 @@ final class Studio extends ViewGroup {
     }
     Studio(Editor e){
         super(e);this.e=e;density=getResources().getDisplayMetrics().density;
+        alternate=e.prefs().getBoolean("studio",false);
+        shortcuts=new LinearLayout(e);
+        if(alternate){
+            shortKey("Media",ADD,()->e.pick(Editor.ADD));
+            shortKey("Layers",STACK,()->new LayerPanel(e).show());
+            shortKey("Audio",AUDIO,e::audioPanel);
+            shortKey("Previous","M5 4V20M19 4L8 12L19 20Z",()->e.seek(QuickEdits.step(e.strip.getProgress(),e.gridFps(),-1,e.duration)));
+            shortKey("Next","M19 4V20M5 4L16 12L5 20Z",()->e.seek(QuickEdits.step(e.strip.getProgress(),e.gridFps(),1,e.duration)));
+            shortKey("Find",SEARCH,()->EditorTools.search(this));
+            addView(shortcuts);
+        }
         setBackgroundColor(0xff0b0b0d);
         header=new LinearLayout(e);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -203,6 +248,8 @@ final class Studio extends ViewGroup {
         buttons.removeAllViews();dock.scrollTo(0,0);
         addKey(buttons,"Edit",CUT,e::clipsPanel);
         addKey(buttons,"Animate",COVER,()->new KeyPanel(e,e.draft.timeline.index(e.strip.getProgress()),null).open());
+        addKey(buttons,"Layers",STACK,()->new LayerPanel(e).show());
+        addKey(buttons,"Captions",TYPE,()->Captions.show(e));
         addKey(buttons,"Compare",FULL,()->compare(!e.stage.before));
         TextView compare=(TextView)buttons.getChildAt(buttons.getChildCount()-1);
         compare.setContentDescription("Hold to see original");
@@ -228,6 +275,7 @@ final class Studio extends ViewGroup {
         tools.sort((a,b)->Long.compare(e.prefs().getLong("rank:"+b.getText(),0),e.prefs().getLong("rank:"+a.getText(),0)));
         buttons.removeAllViews();
         for(TextView v:tools)if(e.enabled("tool:"+v.getText()))buttons.addView(v);
+        addKey(buttons,"Find",SEARCH,()->EditorTools.search(this));
         addKey(buttons,"Customize",HELP,this::customize);
     }
     void clipTools(){
@@ -245,6 +293,7 @@ final class Studio extends ViewGroup {
     void addKey(LinearLayout parent,String label,String path,Runnable run){
         TextView v=key(label,path,true,run);
         v.setPadding(dp(6),dp(11),dp(6),dp(5));
+        if(!e.enabled("toolLabels")){v.setTextSize(0);v.setCompoundDrawablePadding(0);v.setTooltipText(label);}
         v.setMinWidth(dp(61));
         parent.addView(v,new LinearLayout.LayoutParams(WRAP_CONTENT,MATCH_PARENT,1));
     }
@@ -259,9 +308,10 @@ final class Studio extends ViewGroup {
     void recolor(){
         Palette p=e.palette;
         setBackgroundColor(p.base);
-        for(View area:new View[]{header,transport,toolbar}){
+        for(View area:new View[]{header,transport,toolbar,shortcuts}){
             area.setBackgroundColor(p.base);tint(area);
         }
+        for(int i=0;i<shortcuts.getChildCount();i++)shortcuts.getChildAt(i).setBackground(surface(p.card,12));
         quality.setBackground(surface(p.card,11));
         e.save.setBackground(surface(p.fill,11));e.save.setTextColor(p.onFill);
         e.strip.setBackgroundColor(p.base);e.strip.invalidate();
@@ -302,7 +352,7 @@ final class Studio extends ViewGroup {
         typography=new Typography(e,this::renderTitle);
         composer.addView(typography,new LinearLayout.LayoutParams(-1,0,1));
         addView(composer);
-        for(View v:new View[]{header,toolbar,transport,e.strip})v.setVisibility(GONE);
+        for(View v:new View[]{header,toolbar,transport,e.strip,shortcuts})v.setVisibility(GONE);
         e.stage.composingIndex=e.textSlot;e.stage.composing=true;
         input.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
@@ -320,14 +370,19 @@ final class Studio extends ViewGroup {
         if(input==null)return;
         if(commit){
             if(e.stage.preview==null)return;
-            e.draft.content(e.textSlot,input.getText().toString().trim());
+            String title=input.getText().toString().trim();
+            if(e.stage.preview.cues!=null){
+                if(title.length()>1024||title.split("\n").length>12){e.toast("Shorten this caption");return;}
+                try{e.stage.preview.cues.getJSONArray(0).put(2,title);}catch(org.json.JSONException bad){return;}
+            }
+            e.draft.content(e.textSlot,title);
             e.title=e.draft.title;
             e.stage.layers[e.textSlot]=e.stage.preview;
         }
         e.stage.composing=false;e.stage.preview=null;
         e.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(input.getWindowToken(),0);
         removeView(composer);composer=null;input=null;typography=null;
-        for(View v:new View[]{header,toolbar,transport,e.strip})v.setVisibility(VISIBLE);
+        for(View v:new View[]{header,toolbar,transport,e.strip,shortcuts})v.setVisibility(VISIBLE);
         e.applyInsets();e.update();requestApplyInsets();
     }
     void gestures(){
@@ -340,6 +395,7 @@ final class Studio extends ViewGroup {
         icon(expand,expanded?SMALL:FULL,21);
         expand.setContentDescription(expanded?"Restore editor":"Expand preview");
         for(View v:new View[]{e.strip,toolbar,header})v.setVisibility(expanded?GONE:VISIBLE);
+        shortcuts.setVisibility(expanded?GONE:VISIBLE);
         requestLayout();
     }
     private void measure(View v,int w,int h){
@@ -355,10 +411,24 @@ final class Studio extends ViewGroup {
         int head=expanded?0:dp(54),bottom=expanded?0:dp(68),bar=dp(48);
         int available=h-head-bottom;
         boolean side=!expanded && w>h && w>=dp(556);
-        int panel=side?Math.max(dp(300),w/2):w;
+        rail=alternate&&side&&available>=dp(288)&&w>=dp(650)?dp(74):0;
+        stripHeight=alternate&&!expanded&&rail==0&&available>=dp(270)?dp(62):0;
+        if(alternate){
+            boolean vertical=rail>0;
+            shortcuts.setVisibility(vertical||stripHeight>0?VISIBLE:GONE);
+            shortcuts.setOrientation(vertical?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+            for(int i=0;i<shortcuts.getChildCount();i++){
+                LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)shortcuts.getChildAt(i).getLayoutParams();
+                lp.width=vertical?MATCH_PARENT:0;lp.height=vertical?0:MATCH_PARENT;lp.weight=1;
+                lp.setMargins(dp(2),dp(1),dp(2),dp(1));
+            }
+            measure(shortcuts,vertical?rail:w,vertical?available:stripHeight);
+        }
+        available-=stripHeight;
+        int panel=side?Math.max(dp(300),(w-rail)/2):w;
         int tracks=expanded?0:side?available-bar:Math.min(dp(242),Math.round((available-bar)*.41f));
         measure(header,w,head);
-        measure(e.stage,side?w-panel:w,side?available:available-tracks-bar);
+        measure(e.stage,side?w-rail-panel:w,side?available:available-tracks-bar);
         e.clock.getLayoutParams().width=Math.min(dp(105),Math.max(dp(65),panel/2-dp(72)));
         measure(transport,panel,bar);
         measure(e.strip,panel,tracks);
@@ -368,10 +438,14 @@ final class Studio extends ViewGroup {
     private void place(View v,int x,int y){v.layout(x,y,x+v.getMeasuredWidth(),y+v.getMeasuredHeight());}
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
         if(composer!=null){place(e.stage,0,0);place(composer,0,e.stage.getBottom());return;}
-        int w=r-l,top=expanded?0:header.getMeasuredHeight(),x=w-transport.getMeasuredWidth();
+        int w=r-l,top=expanded?0:header.getMeasuredHeight(),x=w-rail-transport.getMeasuredWidth();
         if(!expanded)place(header,0,0);
         place(e.stage,0,top);
         int y=x==0?e.stage.getBottom():top;
+        if(alternate&&!expanded){
+            place(shortcuts,rail>0?w-rail:0,y);
+            y+=stripHeight;
+        }
         place(transport,x,y);
         if(!expanded){place(e.strip,x,transport.getBottom());place(toolbar,0,b-t-toolbar.getMeasuredHeight());}
     }

@@ -1,3 +1,51 @@
+# Dahlia 26.0.17.2 — Layers, captions and beat cuts · 23 December 2026
+
+Preview preserves short leading audio gaps and realigns large soundtrack drift.
+The playhead clock shows hundredths when paused. Drag the ruler for fine movement. Small nudges stop on release and playhead snapping stays within half a frame.
+Landscape keeps controls clear of the camera cutout and visible navigation bars. Hidden navigation bars release their space. The preview background extends behind the camera.
+Save a portable backup before updating. Keep the previous APK for reference. Android normally blocks downgrades and uninstalling removes local drafts.
+
+## Start here
+
+- Home → Offline demos opens a new editable project each time. The eight templates share bundled, locally generated video and audio. They need no network access or external project downloads.
+- Editor → Layers opens at the playhead. All rows includes empty positions. Drag ≡ to move a whole row, or tap a name to move one asset to an available row. Higher visual rows draw in front. Row 1 sits behind the other visual rows. Main footage and audio stay in their own sections.
+- Tap a timeline item, then drag its middle between rows or its edges to trim. Shared rows require non-overlapping timing. Empty positions remain until explicitly removed. A new asset gets its own row. The editor supports 128 visual rows, two video overlays, three image slots, 15 text or caption slots, a sticker and three shape slots. Sticker copies use shape slots. The adjustment applies globally.
+- Check several assets in Layers, then tap Selection to group, move, hide, show, duplicate or delete. Grouped timeline moves preserve their offsets. Link a layer to a clip to follow main clip reordering. Close gaps moves independent assets toward the beginning of their own row. Locked, linked and grouped items stay put.
+- Tap a layer name for mirroring and effect copy and paste. The Edit panel also mirrors main clips. Artwork supports mask inversion and feathering. Alignment cycles through off, 3, 5 and 10 dp. Enable Alignment guides in Settings.
+- Captions accepts UTF-8 SRT and timestamped LRC up to 256 KiB and 3,000 non-overlapping cues. A timed track uses one text slot. Scrub to a cue to edit it. Shift a track in 100 ms steps or drag it. Layers → text name has three style preset slots. A caption track shares one style across its cues.
+- Audio → Normalize measures decoded soundtrack RMS and sample peaks. It targets −18 dB RMS with up to 8× gain and limits predicted source peaks to −1 dB before mixing. EQ, other tracks and the final mix can change levels. Beat markers offers Minimal, Full and Hidden independently of snapping.
+
+## Project format
+
+.dah v3 carries manual row count, asset identities, stacking order, groups, clip links, mirrors, caption cues and music boost. Existing v1 and v2 files remain readable. Share projects with these edits using the same build or a compatible reader. The 17.0 export option is blocked when these features cannot be preserved.
+
+## Phone checks
+
+1. In airplane mode open all demos, change a title and open the same demo again. Verify both copies in Projects.
+2. In Layer Playground at 2.5 s, move Drag me above and below each video. Compare the preview, cover and exported MP4. Check both video tails. Repeat on a lower-memory device.
+3. Leave one empty row between assets, then close and reopen, undo and redo, and round-trip a portable .dah. Try dropping on an occupied row and moving a group past time zero.
+4. In Beat Studio check 165 BPM, guides, snapping and normalized music through headphones. In Motion Lab compare frames around 1.5 s. Check Green Screen edges. Compare the three Motion Blur sections. Motion blur remains experimental.
+5. Rotate with three-button navigation enabled. Check Studio shortcuts and Classic toolbar labels. Repeat Bloom and keep an eye on heat, memory and recent exits.
+
+## Where to find the changes
+
+- Settings → Appearance → Editor layout offers Classic and Studio, tool labels and a default still duration of 1–30 seconds. Reopen your project to change layouts. New videos keep their own length.
+- In Studio, use the shortcuts alongside or below the preview. Select a timeline layer for Edit layer, Animate and Hide. The editor guide and Find can search and star toolbar tools. Tap a keyframe or adjustment value for exact entry.
+- Audio → Beat markers offers tempo choices, manual corrections, one, two or four divisions per beat and a downbeat anchor for groups of four. Add loop music to analyze it. Move the playhead to analyze the next 30 seconds. The resulting tempo applies to the whole project. The percentage measures how often the detected pulse lines up with attacks. Half-time is still possible.
+- Beat cut creates a new project using the main clips in order. Choose every 1, 2, 4 or 8 markers. Short clips stay short. The original project stays open. Check longer overlays and audio at the end of the copy.
+- Settings → Storage shows the size of earlier edits and pending renders. Leaving waits for the latest save. Retry a failed save before closing the app. Interrupted encodes still require restarting.
+- Auto blur estimates motion at up to 320 pixels on the longest side during preview and 640 on export. Both modes remain experimental. Check cuts, seeks, static backgrounds and fast action on a real phone.
+- Cropped nonlinear curves carry their source intervals as an optional fifth element in the easing array. Use a matching build for full fidelity. The 17.0 copy warns before dropping those intervals. Older 17.1 preset readers can reject these extended presets.
+- Diagnostics includes session timing and scrub request latency. No project media is sent to Greenhouse. Review and edit the report before choosing to send.
+
+## Release checks
+
+Run the Android unit tests including RecoveryTest, ContinuityTest and RoadmapTest. Run Bloom at 720p30 and 4K60 where supported for nine passes on the same device, settings and thermal conditions. Investigate median regressions above 5%. Test a long timeline, multiple video and image layers, old projects, gallery retries and process interruption. Compare a frame counter in preview and export to within one frame.
+
+For Play packaging, run ./gradlew :app:bundleRelease and use the registered upload key outside the source tree. Verify application ID, version, signing certificate, notices and device coverage before any upload. Lettered builds stay private.
+
+## Earlier release history
+
 # Dahlia 26.0.17.1 — Reliability and recovery
 
 - Place keyframes on adjacent frames, even on long clips.
@@ -15,7 +63,7 @@ Known limitation — Beat detection can pick half or double the intended tempo. 
 
 Tap the save status beside the editor guide for Retry save, Save as copy and previous edits. A failed write leaves the latest in-memory edit available for retry while the process lives. After process loss only verified saves are recoverable. Original media must remain accessible. Completed renders pending gallery publication appear on Home. Interrupted encodes restart from the beginning.
 
-Beat markers support ×2 and ÷2 for known tempos. Markers placed or moved by hand survive analysis by default. Existing projects without marker provenance treat old beats as manual. Use Replace manual beats too to regenerate them.
+Beat markers support ×2 and ÷2 for known tempos. Markers placed or moved by hand survive analysis by default. Existing projects without marker provenance treat old beats as manual. Use Reset manual edits and deleted beats to regenerate them.
 
 ### Sharing
 
@@ -197,11 +245,11 @@ Open this directory in Android Studio with JDK 17 and Android SDK 35. Use the in
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-On Windows use gradlew.bat. The usual debug APK location is app/build/outputs/apk/debug/app-debug.apk. The development signing key for the chat build is intentionally excluded. An independent build uses another key and cannot update that installation in place. Keep signing keys and credentials outside the repository.
+On Windows use gradlew.bat. The usual debug APK location is app/build/outputs/apk/debug/app-debug.apk. The release signing key is intentionally excluded. An independent build uses another key and cannot update that installation in place. Keep signing keys and credentials outside the repository.
 
 Robolectric runs on Android 13, 14 and 15 (API 33–35). Android 10 remains the minimum install version. The project tests exercise timeline boundaries, randomized splitting, undo and redo, audio processing, placement, Android layouts, draft recovery and Media3 composition setup. Robolectric tests use synthetic references and do not render real footage.
 
-## Before public release
+## Device testing
 
 Test real clips and exports on the S23 FE, especially mixed portrait and landscape footage, silent clips, 1080p60 playback, overlay timing after cuts, long audio sync and export cancellation. Video overlay requires multiple hardware decoders and remains experimental. Codec capabilities vary. Test thermal behavior, memory, Android gesture and button navigation, and storage exhaustion. Review project recovery, accessibility, release signing, dependency notices and public branding before publishing.
 

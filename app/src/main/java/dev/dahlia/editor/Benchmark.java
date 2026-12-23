@@ -123,6 +123,8 @@ final class Benchmark {
         page.section("Stress test");
         page.note("Nine consecutive runs. Keep the phone uncovered. Bloom stops at severe thermal status. Cancel anytime.");
         enable(e.button(page.content,"Run stress test · 9 passes",false,()->begin(false,BloomStats.STRESS)),supported[selected]);
+        page.section("This session");
+        page.note(Diagnostics.timings());
         page.section("Progressive test");
         page.note("One pass per supported resolution, 480p through 4K. Select the frame rate in Test quality.");
         enable(e.button(page.content,"Progressive · "+BloomQuality.RATE[selected%3]+" fps",false,()->begin(true,1)),supported[selected]);

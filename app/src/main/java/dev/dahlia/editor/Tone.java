@@ -22,9 +22,23 @@ final class Tone extends BaseAudioProcessor {
         return player(context,mode,null);
     }
     static ExoPlayer player(Context context,int mode,MusicMix mix){
-        if(mode==0&&(mix==null||!mix.eq()))return new ExoPlayer.Builder(context).build();
+
         return new ExoPlayer.Builder(context,new DefaultRenderersFactory(context){
+            @Override protected void buildAudioRenderers(Context c,int extensions,
+                    androidx.media3.exoplayer.mediacodec.MediaCodecSelector selector,boolean fallback,
+                    AudioSink sink,android.os.Handler handler,androidx.media3.exoplayer.audio.AudioRendererEventListener events,
+                    java.util.ArrayList<Renderer> out){
+                StartAudioSink timed=new StartAudioSink(sink);
+                out.add(new androidx.media3.exoplayer.audio.MediaCodecAudioRenderer(c,getCodecAdapterFactory(),
+                        selector,fallback,handler,events,timed){
+                    @Override protected void onPositionReset(long positionUs,boolean joining) throws ExoPlaybackException {
+                        super.onPositionReset(positionUs,joining);
+                        timed.anchor(positionUs);
+                    }
+                });
+            }
             @Override protected AudioSink buildAudioSink(Context c,boolean floats,boolean params){
+                if(mode==0&&(mix==null||!mix.eq()))return super.buildAudioSink(c,floats,params);
                 List<AudioProcessor> filters=chain(new java.util.ArrayList<>(),mode);
                 if(mix!=null&&mix.eq())filters.add(new MusicMix.Processor(mix,null));
                 return new DefaultAudioSink.Builder(c).setAudioProcessors(filters.toArray(new AudioProcessor[0])).build();

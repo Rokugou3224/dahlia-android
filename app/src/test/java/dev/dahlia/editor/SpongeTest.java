@@ -122,17 +122,17 @@ public class SpongeTest {
             e.root.layout(0,0,w,h);e.seek(i*300);
             assertTrue(e.strip.getWidth()>0);assertTrue(e.strip.getHeight()>0);
         }
-        e.leave();assertNull(e.player);
+        e.leave();RecoveryTest.drain(e);assertNull(e.player);
         Draft saved=Draft.read(d.id,e.drafts().getString(d.id,""));
         assertEquals(4500,saved.cursor);assertEquals(d.title,saved.title);
-        e.open(saved);assertEquals(4500,e.strip.getProgress());e.leave();
+        e.open(saved);assertEquals(4500,e.strip.getProgress());e.leave();RecoveryTest.drain(e);
     }
     @Test public void closingProjectDropsHistory(){
         Editor e=Robolectric.buildActivity(Editor.class).setup().get();
         Draft d=Benchmark.project();e.open(d);
         for(int i=0;i<60;i++){d.name="History "+i;e.persist();}
         assertEquals(50,e.journal.past.size());
-        e.leave();
+        e.leave();RecoveryTest.drain(e);
         assertNull(e.journal);assertNull(e.history);assertNull(e.draft);
         assertNull(e.stage);assertNull(e.strip);assertNull(e.player);
         assertTrue(e.missing.isEmpty());

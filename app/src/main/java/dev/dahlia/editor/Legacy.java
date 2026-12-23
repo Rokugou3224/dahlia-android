@@ -6,7 +6,7 @@ import java.util.*;
 
 /** Only touches detached export JSON. The last pose wins at a merged position. */
 final class Legacy {
-    int shifted, merged;
+    int shifted, merged, cropped;
     Object convert(Object value)throws JSONException{
         if(value instanceof JSONObject){
             JSONObject o=(JSONObject)value;
@@ -21,7 +21,9 @@ final class Legacy {
                     if(slot*Keys.UNIT!=time)shifted++;
                     if(rows.put(slot,row.put(0,slot))!=null)merged++;
                 }
-                JSONArray out=new JSONArray().put(a.get(0));
+                JSONArray easing=a.getJSONArray(0);
+                if(easing.length()>4){cropped++;easing.remove(4);}
+                JSONArray out=new JSONArray().put(easing);
                 for(JSONArray row:rows.values())out.put(row);
                 return out;
             }
@@ -30,9 +32,9 @@ final class Legacy {
         return value;
     }
     void confirm(Editor e,Runnable next){
-        if(shifted+merged==0){next.run();return;}
+        if(shifted+merged+cropped==0){next.run();return;}
         new AlertDialog.Builder(e).setTitle("Export for Dahlia 17.0?")
-            .setMessage("Keys with rounded timing: "+shifted+"\nKeys merged: "+merged+
+            .setMessage("Keys with rounded timing: "+shifted+"\nKeys merged: "+merged+"\nTrimmed curves that may change: "+cropped+
             "\nThe last pose at each position wins. Your original stays unchanged.")
             .setNegativeButton("Cancel",null).setPositiveButton("Export copy",(d,w)->next.run()).show();
     }

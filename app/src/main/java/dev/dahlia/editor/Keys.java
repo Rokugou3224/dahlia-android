@@ -18,6 +18,18 @@ final class Keys {
     static final Keys EMPTY=new Keys(new TreeMap<>(),false);
     final NavigableMap<Long,Pose> points;
     final Easing curve;
+    // A clipped segment follows the corresponding interval of the original easing.
+    static final class Window {
+        final long end;
+        final double lo,hi;
+        Window(long end,double lo,double hi){this.end=end;this.lo=lo;this.hi=hi;}
+    }
+    final Map<Long,Window> windows=new HashMap<>();
+    void inherit(Keys source){
+        for(Map.Entry<Long,Window> e:source.windows.entrySet())
+            if(points.containsKey(e.getKey())&&Long.valueOf(e.getValue().end).equals(points.higherKey(e.getKey())))
+                windows.put(e.getKey(),e.getValue());
+    }
     static final long UNIT=1_000_000_000L, END=1000*UNIT;
     static final String TAG="Dahlia-ticks-v2";
     static TreeMap<Long,Pose> expand(TreeMap<Integer,Pose> p){
@@ -44,12 +56,18 @@ final class Keys {
         if(a==null)return b.getValue();
         if(b==null||a.getKey().equals(b.getKey()))return a.getValue();
         float f=(t-a.getKey())/(float)(b.getKey()-a.getKey());
-        return a.getValue().mix(b.getValue(),curve.map(f));
+        Window w=windows.get(a.getKey());
+        if(w==null)return a.getValue().mix(b.getValue(),curve.map(f));
+        float lo=curve.map((float)w.lo),hi=curve.map((float)w.hi);
+        float y=curve.map((float)(w.lo+(w.hi-w.lo)*f));
+        return a.getValue().mix(b.getValue(),hi==lo?f:Math.min(1,Math.max(0,(y-lo)/(hi-lo))));
     }
     Keys reversed(){
         TreeMap<Long,Pose> out=new TreeMap<>();
         for(Map.Entry<Long,Pose> entry:points.entrySet())out.put(END-entry.getKey(),entry.getValue());
-        return new Keys(out,curve.reverse());
+        Keys result=new Keys(out,curve.reverse());
+        windows.forEach((start,w)->result.windows.put(END-w.end,new Window(END-start,1-w.hi,1-w.lo)));
+        return result;
     }
     static Keys preset(int i){
         TreeMap<Integer,Pose> p=new TreeMap<>();
@@ -99,11 +117,33 @@ final class Keys {
                 part.put(Math.round((double)END*(entry.getKey()-a)/(b-a)),entry.getValue());
             part.put(END,get(b));
         }
-        return new Keys(part,curve);
+        Keys result=new Keys(part,curve);
+        if(b<=a||curve.x==curve.y&&curve.u==curve.v)return result;
+        for(long start:points.keySet()){
+            Long end=points.higherKey(start);
+            if(end==null||end<=a||start>=b)continue;
+            long left=Math.max(start,a),right=Math.min(end,b);
+            Window w=windows.get(start);
+            if(w==null&&start==left&&end==right)continue;
+            double lo=w==null?0:w.lo,hi=w==null?1:w.hi;
+            double scale=(hi-lo)/(end-start);
+            long l=Math.round((double)END*(left-a)/(b-a)),r=Math.round((double)END*(right-a)/(b-a));
+            result.windows.put(l,new Window(r,lo+(left-start)*scale,lo+(right-start)*scale));
+        }
+        return result;
     }
     JSONArray data()throws JSONException{
         if(!active())return null;
-        JSONArray a=new JSONArray().put(curve.data()).put(TAG);
+        JSONArray easing=curve.data();
+        if(!windows.isEmpty()){
+            JSONArray ranges=new JSONArray();
+            for(long start:new TreeSet<>(windows.keySet())){
+                Window w=windows.get(start);
+                ranges.put(new JSONArray().put(start).put(w.end).put(w.lo).put(w.hi));
+            }
+            easing.put(ranges);
+        }
+        JSONArray a=new JSONArray().put(easing).put(TAG);
         for(Map.Entry<Long,Pose> item:points.entrySet()){
             Pose p=item.getValue();
             a.put(new JSONArray().put(item.getKey()).put(p.x).put(p.y).put(p.scale).put(p.angle).put(p.alpha));
@@ -127,6 +167,21 @@ final class Keys {
                 p.put(t,new Pose(x,y,s,r,o));
             else throw new IllegalArgumentException("Invalid pose");
         }
-        return new Keys(p,Easing.read(a.optJSONArray(0)));
+        Keys result=new Keys(p,Easing.read(a.optJSONArray(0)));
+        JSONArray easing=a.optJSONArray(0);
+        if(precise&&easing!=null&&easing.length()>4){
+            JSONArray ranges=easing.optJSONArray(4);
+            if(ranges==null||ranges.length()>p.size())throw new IllegalArgumentException("Invalid easing ranges");
+            for(int i=0;i<ranges.length();i++){
+                JSONArray row=ranges.optJSONArray(i);
+                if(row==null||row.length()!=4)throw new IllegalArgumentException("Invalid easing segment");
+                long start=row.optLong(0,-1),end=row.optLong(1,-1);
+                double lo=row.optDouble(2),hi=row.optDouble(3);
+                if(!p.containsKey(start)||!Long.valueOf(end).equals(p.higherKey(start))||!(lo>=0&&lo<hi&&hi<=1))
+                    throw new IllegalArgumentException("Invalid easing bounds");
+                result.windows.put(start,new Window(end,lo,hi));
+            }
+        }
+        return result;
     }
 }

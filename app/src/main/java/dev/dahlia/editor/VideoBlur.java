@@ -20,7 +20,9 @@ final class VideoBlur {
     static boolean consecutive(long prev,long now){return now>prev && now-prev<=125000 && prev!=Long.MIN_VALUE;}
     static final class Feed implements GlEffect {
         volatile Timeline.Clip clip;
-        Feed(Timeline.Clip c){clip=c;}
+        final boolean preview;
+        volatile int revision;
+        Feed(Timeline.Clip c){clip=c;preview=c==null;}
         @Override public GlShaderProgram toGlShaderProgram(android.content.Context context,boolean hdr)throws VideoFrameProcessingException{
             try{return new Program(this,hdr);}
             catch(GlUtil.GlException ex){throw new VideoFrameProcessingException(ex);}
@@ -32,10 +34,10 @@ final class VideoBlur {
     static final String FRAG=
         "precision highp float; varying highp vec2 uv; uniform sampler2D src,prev; uniform float amount; uniform vec2 stepUV,axis; uniform int mode;"+
         "float sq(vec3 c){return dot(c,c);}"+
-        "void main(){vec4 c=texture2D(src,uv);vec2 delta=axis;float mixPrev=0.;"+
+        "void main(){vec4 c=texture2D(src,uv);vec2 delta=axis;"+
         "if(mode==0){gl_FragColor=c;return;}"+
-        "if(mode==1){vec3 diff=c.rgb-texture2D(prev,uv).rgb;float base=sq(diff);"+
-        "if(base<.00012){gl_FragColor=c;return;}"+
+        "if(mode==3){vec3 diff=c.rgb-texture2D(prev,uv).rgb;float base=sq(diff);"+
+        "if(base<.00012){gl_FragColor=vec4(.5,.5,0.,1.);return;}"+
         // Only compare neighboring pixels when a candidate improves the center.
         "vec2 spread=stepUV*max(1.,.002/max(stepUV.x,stepUV.y));"+
         "vec2 dx=vec2(spread.x,0.),dy=vec2(0.,spread.y);"+
@@ -51,33 +53,46 @@ final class VideoBlur {
         "if(score<best){best=score;v=q;}}if(best<.00002)break;}if(best<.00002)break;}"+
         "float confidence=smoothstep(.12,.75,1.-best/initial)*(1.-smoothstep(.04,.5,best));"+
         "float gate=smoothstep(.00012,.0007,base)*confidence;"+
-        "mixPrev=.38*amount*gate;delta=v*gate*(1.75+1.25*amount);"+
-        "if(dot(delta,delta)<.01){gl_FragColor=c;return;}}"+
-        "vec2 d=stepUV*delta*amount;vec4 sum=vec4(0.);"+
+        "gl_FragColor=vec4((128.+127.*v*stepUV/.25)/255.,gate,1.);return;}"+
+        "if(mode==1){vec3 flow=texture2D(prev,uv).rgb;"+
+        "vec2 offset=(flow.rg*255.-128.)/127.;delta=offset*.25*flow.b*2.5;"+
+        "if(dot(delta,delta)<.00000001){gl_FragColor=c;return;}}"+
+        "vec2 d=(mode==1?delta:stepUV*delta)*amount;vec4 sum=vec4(0.);"+
         "for(int i=0;i<17;i++){float t=float(i)/16.;sum+=texture2D(src,clamp(uv+d*(t-.5),vec2(0.),vec2(1.)));}"+
-        "gl_FragColor=mixPrev>0.?mix(sum/17.,texture2D(prev,uv),mixPrev):sum/17.;}";
+        "gl_FragColor=sum/17.;}";
+    static int analysisSize(int side, int longest, boolean preview){
+        int cap=preview?320:640;
+        return Math.max(1,Math.round(side*Math.min(1f,cap/(float)Math.max(1,longest))));
+    }
     static final class Program extends BaseGlShaderProgram {
         final Feed feed;
         final GlProgram shader;
         final boolean hdr;
-        int w,h,previous;
+        int w,h,previous,current,flow,aw,ah,revision;
+        final int[] viewport=new int[4];
         long last=Long.MIN_VALUE;
         Timeline.Clip prior;
         final int[] framebuffer=new int[1],temp=new int[1];
         Program(Feed feed,boolean hdr)throws GlUtil.GlException{
             super(hdr,1);
             this.feed=feed;this.hdr=hdr;
-            shader=new GlProgram(VERT,FRAG);
+            String code=feed.preview?FRAG.replace("i<17","i<7").replace("/16.","/6.").replace("sum/17.","sum/7."):FRAG;
+            shader=new GlProgram(VERT,code);
             shader.setBufferAttribute("pos",GlUtil.getNormalizedCoordinateBounds(),4);
         }
         @Override public Size configure(int width,int height)throws VideoFrameProcessingException{
             try{clearHistory();}catch(GlUtil.GlException e){throw new VideoFrameProcessingException(e);}
-            w=width;h=height;return new Size(w,h);
+            w=width;h=height;
+            aw=analysisSize(w,Math.max(w,h),feed.preview);
+            ah=analysisSize(h,Math.max(w,h),feed.preview);
+            return new Size(w,h);
         }
         void clearHistory()throws GlUtil.GlException{
             last=Long.MIN_VALUE;prior=null;
             if(temp[0]!=0){glDeleteFramebuffers(1,temp,0);temp[0]=0;}
             if(previous!=0){GlUtil.deleteTexture(previous);previous=0;}
+            if(current!=0){GlUtil.deleteTexture(current);current=0;}
+            if(flow!=0){GlUtil.deleteTexture(flow);flow=0;}
         }
         @Override public void flush(){last=Long.MIN_VALUE;super.flush();}
         @Override public void release()throws VideoFrameProcessingException{
@@ -85,41 +100,50 @@ final class VideoBlur {
             catch(GlUtil.GlException e){throw new VideoFrameProcessingException(e);}
             finally{super.release();}
         }
+        void target(int tex)throws GlUtil.GlException{
+            glBindFramebuffer(GL_FRAMEBUFFER,temp[0]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tex,0);
+            glViewport(0,0,aw,ah);
+            GlUtil.checkGlError();
+        }
+        void draw(int source,int second,int mode,float amount,double radians)throws GlUtil.GlException{
+            shader.use();
+            shader.setSamplerTexIdUniform("src",source,0);
+            shader.setSamplerTexIdUniform("prev",second,1);
+            shader.setIntUniform("mode",mode);
+            shader.setFloatUniform("amount",amount);
+            shader.setFloatsUniform("stepUV",new float[]{1f/(mode==3?aw:w),1f/(mode==3?ah:h)});
+            float span=Math.min(w,h)*.12f;
+            shader.setFloatsUniform("axis",new float[]{span*(float)Math.cos(radians),-span*(float)Math.sin(radians)});
+            shader.bindAttributesAndUniforms();
+            glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+            GlUtil.checkGlError();
+        }
         @Override public void drawFrame(int texture,long us)throws VideoFrameProcessingException{
             Timeline.Clip clip=feed.clip;
             VideoBlur b=clip==null?OFF:clip.look.blur;
             boolean auto=b.enabled()&&b.mode==1;
+            int stamp=feed.revision;
             try{
-                int mode=!b.enabled()?0:auto && (prior!=clip||!consecutive(last,us))?0:b.mode;
-                double radians=Math.toRadians(b.angle-clipRotation(clip));
-                shader.use();
-                shader.setSamplerTexIdUniform("src",texture,0);
-                shader.setSamplerTexIdUniform("prev",mode==1?previous:texture,1);
-                shader.setIntUniform("mode",mode);
-                shader.setFloatUniform("amount",b.strength*.01f);
-                shader.setFloatsUniform("stepUV",new float[]{1f/w,1f/h});
-                float span=Math.min(w,h)*.08f;
-                shader.setFloatsUniform("axis",new float[]{span*(float)Math.cos(radians),-span*(float)Math.sin(radians)});
-                shader.bindAttributesAndUniforms();
-                glDrawArrays(GL_TRIANGLE_STRIP,0,4);
-                GlUtil.checkGlError();
+                int mode=!b.enabled()?0:auto&&(prior!=clip||revision!=stamp||!consecutive(last,us))?0:b.mode;
                 if(auto){
-                    if(previous==0)previous=GlUtil.createTexture(w,h,hdr);
-                    // Keep the raw input, never a blurred result. Restore Media3's output target.
                     glGetIntegerv(GL_FRAMEBUFFER_BINDING,framebuffer,0);
-                    if(temp[0]==0)glGenFramebuffers(1,temp,0);
+                    glGetIntegerv(GL_VIEWPORT,viewport,0);
                     try{
-                        glBindFramebuffer(GL_FRAMEBUFFER,temp[0]);
-                        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
-                        glBindTexture(GL_TEXTURE_2D,previous);
-                        glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,w,h);
-                        GlUtil.checkGlError();
+                        if(temp[0]==0)glGenFramebuffers(1,temp,0);
+                        if(previous==0)previous=GlUtil.createTexture(aw,ah,false);
+                        if(current==0)current=GlUtil.createTexture(aw,ah,false);
+                        if(flow==0)flow=GlUtil.createTexture(aw,ah,false);
+                        target(current);draw(texture,texture,0,0,0);
+                        if(mode==1){target(flow);draw(current,previous,3,1,0);}
+                        int swap=previous;previous=current;current=swap;
                     }finally{
-                        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
                         glBindFramebuffer(GL_FRAMEBUFFER,framebuffer[0]);
+                        glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
                     }
                 }else if(previous!=0)clearHistory();
-                prior=clip;last=auto?us:Long.MIN_VALUE;
+                draw(texture,mode==1?flow:texture,mode,b.strength*.01f,Math.toRadians(b.angle-clipRotation(clip)));
+                prior=clip;last=auto?us:Long.MIN_VALUE;revision=stamp;
             }catch(GlUtil.GlException e){throw new VideoFrameProcessingException(e);}
         }
         static int clipRotation(Timeline.Clip c){return c==null?0:c.rotation;}

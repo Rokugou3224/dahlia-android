@@ -12,7 +12,7 @@ final class ClipControls {
     final Timeline.Clip clip;
     final TextView summary;
     SeekBar speed,length,in,out;
-    int angle,initialIn,initialOut;
+    int mirror,angle,initialIn,initialOut;
     final Dialog dialog;
     final int slot;
     final Timeline original;
@@ -38,6 +38,9 @@ final class ClipControls {
         CheckBox fill=QuickEdits.check(e,page,"Center crop",crop);
         fill.setOnCheckedChangeListener((v,b)->crop=b);
         if(!c.photo())QuickEdits.check(e,page,"Mute clip",muted).setOnCheckedChangeListener((v,b)->muted=b);
+        mirror=c.look.mirror;
+        QuickEdits.check(e,page,"Mirror horizontally",(mirror&1)!=0).setOnCheckedChangeListener((v,on)->mirror^=1);
+        QuickEdits.check(e,page,"Mirror vertically",(mirror&2)!=0).setOnCheckedChangeListener((v,on)->mirror^=2);
         TextView rotate=e.button(options,"Rotate · "+angle+"°",false,()->{});
         rotate.setOnClickListener(v->{angle=(angle+90)%360;rotate.setText("Rotate · "+angle+"°");});
         e.button(options,"Reset fades",false,()->{initialIn=initialOut=-1;in.setProgress(0);out.setProgress(0);update();});
@@ -51,14 +54,14 @@ final class ClipControls {
         int ms=duration();
         int fadeIn=in.getProgress()==initialIn?Math.min(ms,clip.fadeIn):fade(in);
         int fadeOut=out.getProgress()==initialOut?Math.min(ms,clip.fadeOut):fade(out);
-        if(ms==clip.length && selectedRate()==clip.speed && angle==clip.rotation && muted==clip.mute &&
+        if(mirror==clip.look.mirror&&ms==clip.length && selectedRate()==clip.speed && angle==clip.rotation && muted==clip.mute &&
             crop==clip.fill && followPitch==clip.followPitch && fadeIn==clip.fadeIn && fadeOut==clip.fadeOut){
             dialog.dismiss();return true;
         }
         if(selectedRate()>8&&ms<40){e.toast("Use a longer clip or lower speed.");return false;}
         if((long)original.total-clip.length+ms>=Integer.MAX_VALUE){e.toast("Choose a faster speed for this clip.");return false;}
         Timeline.Clip next=new Timeline.Clip(clip.uri,clip.photo()?0:clip.from,clip.photo()?ms:clip.to,clip.mime,
-            selectedRate(),angle,muted,crop,fadeIn,fadeOut,clip.shiftX,clip.shiftY,followPitch,clip.look);
+            selectedRate(),angle,muted,crop,fadeIn,fadeOut,clip.shiftX,clip.shiftY,followPitch,clip.look.mirrored(mirror));
         dialog.dismiss();e.replace(slot,next);return true;
     }
     float selectedRate(){return speed==null?1:speed.getProgress()==step(clip.speed)?clip.speed:rate(speed.getProgress());}

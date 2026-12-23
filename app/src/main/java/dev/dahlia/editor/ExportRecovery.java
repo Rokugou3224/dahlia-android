@@ -9,10 +9,39 @@ import java.nio.file.*;
 /** File extension changes only once the encoder has completed its MP4. */
 final class ExportRecovery {
     static final Set<File> publishing=Collections.synchronizedSet(new HashSet<>());
+    static Set<String> sources(Draft d,Layer[] live,int span){
+        Set<String> refs=new LinkedHashSet<>();
+        for(Timeline.Clip clip:d.timeline.clips)refs.add(clip.uri);
+        for(int i:new int[]{0,4,6,2,Layer.SECOND}){
+            if(live[i]!=null?live[i].hidden:d.layers[i]!=null&&d.layers[i].optBoolean("hidden"))continue;
+            String ref=i==2?d.pip:i==Layer.SECOND?d.pip2:d.content(i);
+            if(!ref.isEmpty())refs.add(ref);
+        }
+        if(d.music>0&&!d.audio.isEmpty())refs.add(d.audio);
+        for(Sound sound:d.sounds)if(!sound.muted&&sound.volume>0&&sound.at<span)refs.add(sound.uri);
+        return refs;
+    }
+    static android.content.SharedPreferences journal(android.content.Context c){
+        return c.getSharedPreferences("export-recovery",0);
+    }
+    static void remember(android.content.Context c,File f){
+        journal(c).edit().putBoolean(f.getName(),true).commit();
+    }
+    static void discardPending(android.content.Context c,File f){
+        String uri=journal(c).getString("uri:"+f.getName(),null);
+        if(uri!=null){
+            android.net.Uri row=android.net.Uri.parse(uri);
+            try{c.getContentResolver().delete(row,android.provider.MediaStore.MediaColumns.IS_PENDING+" = 1",null);}
+            catch(RuntimeException ignored){}
+        }
+    }
+    static void discardRecord(android.content.Context c,File f){
+        journal(c).edit().remove(f.getName()).remove("uri:"+f.getName()).apply();
+    }
     static File folder(android.content.Context c){return new File(c.getFilesDir(),"pending-exports");}
     static void cleanupInterrupted(android.content.Context c){
         File[] stale=folder(c).listFiles((dir,n)->n.startsWith("render-")&&n.endsWith(".part"));
-        if(stale!=null)for(File file:stale)if(file.lastModified()<System.currentTimeMillis()-86400000L)file.delete();
+        if(stale!=null)for(File file:stale)if(!journal(c).getBoolean(file.getName(),false)&&file.lastModified()<System.currentTimeMillis()-86400000L)file.delete();
     }
     static File begin(android.content.Context c)throws IOException{
         File dir=folder(c);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Storage unavailable");
@@ -25,7 +54,7 @@ final class ExportRecovery {
         return ready;
     }
     static File[] pending(android.content.Context c){
-        File[] files=folder(c).listFiles((dir,n)->n.startsWith("render-")&&n.endsWith(".mp4"));
+        File[] files=folder(c).listFiles((dir,n)->n.startsWith("render-")&&(n.endsWith(".mp4")||n.endsWith(".part")&&journal(c).getBoolean(n,false)));
         return files==null?new File[0]:files;
     }
     static String guidance(String code,Exception error){
@@ -49,7 +78,7 @@ final class ExportRecovery {
                 d.dismiss();
                 e.io.execute(()->{
                     boolean ok=false;
-                    try{Render.publish(e.getApplicationContext(),f,false);ok=true;f.delete();}
+                    try{Render.publish(e.getApplicationContext(),f,false);ok=true;if(f.delete())discardRecord(e,f);}
                     catch(Exception ignored){}finally{publishing.remove(f);}
                     boolean saved=ok;
                     e.runOnUiThread(()->{
@@ -63,7 +92,7 @@ final class ExportRecovery {
                 .setTitle("Delete this completed render?").setMessage("Your project stays on this device.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Discard",(v,w)->{
                     if(!publishing.add(f)){e.toast("Already saving.");return;}
-                    try{if(!f.delete())e.toast("Could not delete render.");}finally{publishing.remove(f);}
+                    try{discardPending(e,f);if(!f.delete())e.toast("Could not delete render.");else discardRecord(e,f);}finally{publishing.remove(f);}
                     d.dismiss();if(e.library!=null)e.library.refreshPending();
                 }).show());
         }

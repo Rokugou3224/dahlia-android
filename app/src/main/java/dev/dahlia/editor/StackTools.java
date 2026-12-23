@@ -97,10 +97,14 @@ final class StackTools {
         return m;
     }
     static void draw(Canvas c,Layer[] ls,int w,int h,int ms,int total,int skip){
+        band(c,ls,w,h,ms,total,skip,-1,Integer.MAX_VALUE);
+    }
+    static void band(Canvas c,Layer[] ls,int w,int h,int ms,int total,int skip,int low,int high){
         boolean isolate=false;
         for(Layer l:ls)if(l!=null&&l.fx.blend!=0)isolate=true;
         if(isolate)c.saveLayer(0,0,w,h,null);
-        for(int i=0;i<ls.length && i<ADJ;i++){
+        for(int i:Rows.order(ls)){
+            if(Layer.video(i)||Rows.rank(ls,i)<=low||Rows.rank(ls,i)>=high)continue;
             Layer l=ls[i];
             if(i==skip||i==2||l==null||!l.visible(ms))continue;
             if(l.fx.blend!=0){
@@ -128,12 +132,14 @@ final class StackTools {
         StackTools settings=new StackTools();
         if(json!=null)settings.read(json.optJSONObject("fx"));
         Layer l=new Layer(i==ADJ?Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888):settings.graphic());
+        if(i<ADJ&&!e.draft.content(i).isEmpty())l=Stickers.make(e.draft.content(i),768);
         if(json!=null)l.restore(json);
         else l.start=Math.min(e.duration-1,Math.max(0,e.strip.getProgress()));
         e.stage.layers[i]=l;
     }
     static void remove(Editor e,int i){
         for(Layer l:e.stage.layers)if(l!=null && l.fx.parent==i)l.fx.parent=-1;
+        if(i>=FIRST&&i<ADJ)e.draft.content(i,"");
         e.stage.layers[i]=null;
     }
     static void menu(Editor e,LinearLayout page,Dialog sheet){
@@ -156,7 +162,7 @@ final class StackTools {
     static void shapeMenu(Editor e,int i){
         Layer l=e.stage.layers[i];StackTools f=l.fx;
         LinearLayout page=e.column();Dialog dialog=e.panel("Shape and fill",page);
-        Runnable render=()->{l.image=f.graphic();e.stage.refresh();};
+        Runnable render=()->{e.draft.content(i,"");l.image=f.graphic();e.stage.refresh();};
         for(int group=0;group<2;group++){
             int g=group;
             String[] names=g==0?shapes:new String[]{"Solid","Horizontal","Vertical","Radial"};
